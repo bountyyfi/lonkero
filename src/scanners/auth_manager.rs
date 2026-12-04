@@ -363,35 +363,53 @@ impl AuthManagerScanner {
         let body = &response.body;
         let body_lower = body.to_lowercase();
 
-        // Check for password reset token exposure
-        let token_patterns = vec![
-            r#"["']?token["']?\s*[:=]\s*["']?([a-zA-Z0-9]{20,})["']?"#,
-            r#"["']?reset_token["']?\s*[:=]\s*["']?([a-zA-Z0-9]{20,})["']?"#,
-            r#"["']?code["']?\s*[:=]\s*["']?(\d{6})["']?"#,
+        // Check for password reset token exposure. Only a real, successful API-style reply to the
+        // reset request counts: an HTML page / JS bundle that merely contains the word "token" or a
+        // key like `token:"..."` is not a leaked reset token.
+        let looks_html = body_lower.contains("<html") || body_lower.contains("<!doctype") || body_lower.contains("<script");
+        let reset_context = body_lower.contains("reset") || body_lower.contains("forgot")
+            || body_lower.contains("email sent") || body_lower.contains("sent to");
+        let mut token_patterns: Vec<&str> = vec![
+            r#"["']?(?:password[_-]?)?reset[_-]?token["']?\s*[:=]\s*["']?([a-zA-Z0-9_-]{20,})["']?"#,
         ];
+        if !looks_html && reset_context {
+            token_patterns.push(r#"["']?token["']?\s*[:=]\s*["']?([a-zA-Z0-9_-]{20,})["']?"#);
+        }
 
         for pattern_str in &token_patterns {
+            if response.status_code != 200 {
+                break;
+            }
             let pattern = Regex::new(pattern_str).unwrap();
-            if pattern.is_match(body) {
+            let token = pattern
+                .captures(body)
+                .and_then(|c| c.get(1))
+                .map(|m| m.as_str().to_string())
+                .filter(|t| {
+                    // random-looking: mixes letters and digits, not a repeated/dictionary string
+                    t.chars().any(|c| c.is_ascii_digit()) && t.chars().any(|c| c.is_ascii_alphabetic())
+                });
+            if let Some(token) = token {
+                let masked = if token.len() > 8 { format!("{}…{} ({} chars)", &token[..4], &token[token.len() - 2..], token.len()) } else { "***".to_string() };
                 vulnerabilities.push(Vulnerability {
                     id: generate_uuid(),
                     vuln_type: "Password Reset Token Exposure".to_string(),
-                    severity: Severity::Critical,
-                    confidence: Confidence::High,
+                    severity: Severity::High,
+                    confidence: Confidence::Medium,
                     category: "Authentication".to_string(),
                     url: url.to_string(),
                     parameter: None,
                     payload: String::new(),
-                    description: "Password reset token exposed in response body. Tokens should only be sent via secure channels (email, SMS).".to_string(),
-                    evidence: Some("Reset token found in HTTP response".to_string()),
+                    description: "Password reset token appears in the response to a reset request. Tokens should only be sent via secure channels (email, SMS). Confirm manually that the value is a live reset token.".to_string(),
+                    evidence: Some(format!("Reset token in response body: {}", masked)),
                     cwe: "CWE-640".to_string(),
-                    cvss: 9.8,
+                    cvss: 8.1,
                     verified: false,
                     false_positive: false,
-                    remediation: "1. CRITICAL: Never expose reset tokens in HTTP responses\n2. Send tokens only via email to registered address\n3. Use single-use tokens with short expiration (15-30 min)\n4. Require email verification before password reset\n5. Invalidate all sessions after password reset\n6. Log all password reset attempts\n7. Implement rate limiting on reset requests".to_string(),
+                    remediation: "1. Never expose reset tokens in HTTP responses\n2. Send tokens only via email to the registered address\n3. Use single-use tokens with short expiration (15-30 min)\n4. Require email verification before password reset\n5. Invalidate all sessions after password reset\n6. Log all password reset attempts\n7. Implement rate limiting on reset requests".to_string(),
                     discovered_at: chrono::Utc::now().to_rfc3339(),
-                ml_confidence: None,
-                ml_data: None,
+                    ml_confidence: None,
+                    ml_data: None,
                 });
                 break;
             }
@@ -780,7 +798,21 @@ mod tests {
             vulns.iter().any(|v| v.vuln_type.contains("Token Exposure")),
             "Should detect token exposure"
         );
-        assert!(vulns.iter().any(|v| v.severity == Severity::Critical));
+        assert!(vulns.iter().any(|v| v.severity == Severity::High));
+    }
+
+    #[tokio::test]
+    async fn test_reset_token_not_flagged_on_html_page() {
+        let scanner = AuthManagerScanner::new(Arc::new(HttpClient::new(5, 2).unwrap()));
+        let response = HttpResponse {
+            status_code: 200,
+            body: r#"<html><script>var c={token:"abc123def456ghi789jkl012mno345"}</script></html>"#.to_string(),
+            headers: HashMap::new(),
+            duration_ms: 100,
+        };
+        let mut vulns = Vec::new();
+        scanner.check_password_reset_security(&response, "https://example.com/forgot-password", &mut vulns);
+        assert!(vulns.iter().all(|v| !v.vuln_type.contains("Token Exposure")));
     }
 
     #[tokio::test]

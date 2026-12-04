@@ -1928,7 +1928,7 @@ impl OpenRedirectScanner {
         let safe_value = "https://same-origin-test.local";
         let test_url = self.build_test_url(url, param_name, safe_value);
 
-        match self.http_client.get(&test_url).await {
+        match self.http_client.get_no_follow(&test_url).await {
             Ok(response) => Some(BaselineResponse {
                 status_code: response.status_code,
                 has_location_header: response
@@ -2450,7 +2450,7 @@ impl OpenRedirectScanner {
 
     /// Get baseline response for URL (without parameter)
     async fn get_baseline_for_url(&self, url: &str) -> Option<BaselineResponse> {
-        match self.http_client.get(url).await {
+        match self.http_client.get_no_follow(url).await {
             Ok(response) => Some(BaselineResponse {
                 status_code: response.status_code,
                 has_location_header: response
@@ -2497,7 +2497,7 @@ impl OpenRedirectScanner {
 
                     let test_url = scanner.build_test_url(&url, &param_name, &payload_info.payload);
 
-                    match scanner.http_client.get(&test_url).await {
+                    match scanner.http_client.get_no_follow(&test_url).await {
                         Ok(response) => {
                             total_tests.fetch_add(1, Ordering::Relaxed);
 

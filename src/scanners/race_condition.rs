@@ -436,6 +436,33 @@ impl RaceConditionScanner {
                 format!("{}{}", url, path)
             };
 
+            // Skip catch-all routes: if a random unknown path answers the same way, the "200 OK"
+            // says nothing about registration (SPAs, soft-404 pages).
+            if let Ok(parsed) = url::Url::parse(&test_url) {
+                let probe = format!(
+                    "{}/lonkero-ca-{:x}",
+                    parsed.origin().ascii_serialization(),
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_nanos())
+                        .unwrap_or(1)
+                );
+                let here = self.http_client.post(&test_url, "{}".to_string()).await;
+                let there = self.http_client.post(&probe, "{}".to_string()).await;
+                match (here, there) {
+                    (Ok(a), Ok(b)) => {
+                        let tol = std::cmp::max(48, b.body.len() / 20);
+                        let same_status = a.status_code == b.status_code;
+                        if (same_status && a.body.len().abs_diff(b.body.len()) <= tol)
+                            || !matches!(a.status_code, 200 | 201 | 400 | 409 | 415 | 422)
+                        {
+                            continue;
+                        }
+                    }
+                    _ => continue,
+                }
+            }
+
             let mut join_set = JoinSet::new();
             let mut success_count = 0;
 

@@ -3215,6 +3215,35 @@ async fn execute_standalone_scan(
         test_params.truncate(MAX_PARAMS_TO_TEST);
     }
 
+    // Parameters that live on CRAWLED pages (e.g. /item?id=1), not on the scan target itself.
+    // Without this, SQLi / open-redirect tests only ever saw the target URL's own parameters.
+    let crawled_param_urls: Vec<(String, Vec<String>)> = {
+        let mut out: Vec<(String, Vec<String>)> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        if let Some(cr) = &crawl_results {
+            let mut urls: Vec<&String> = cr.crawled_urls.iter().collect();
+            urls.sort();
+            for u in urls {
+                let Ok(pu) = url::Url::parse(u) else { continue };
+                if pu.query().is_none() || pu.path() == parsed_url.path() {
+                    continue; // no params, or same page as the target (already covered)
+                }
+                let names: Vec<String> = pu.query_pairs().map(|(k, _)| k.to_string()).collect();
+                if names.is_empty() || !seen.insert(format!("{}?{}", pu.path(), names.join("&"))) {
+                    continue;
+                }
+                out.push((u.clone(), names));
+                if out.len() >= 15 {
+                    break;
+                }
+            }
+        }
+        if !out.is_empty() {
+            info!("  - {} crawled page(s) with query parameters will also be tested", out.len());
+        }
+        out
+    };
+
     // Only test parameters that actually exist
     let has_real_params = !test_params.is_empty();
 
@@ -3870,6 +3899,23 @@ async fn execute_standalone_scan(
                     all_vulnerabilities.extend(vulns);
                     total_tests += tests as u64;
                 }
+                // Parameters on crawled pages
+                for (page_url, names) in &crawled_param_urls {
+                    for param_name in names.iter().take(5) {
+                        let context = build_scan_context(param_name);
+                        match engine
+                            .sqli_scanner
+                            .scan_parameter(page_url, param_name, scan_config, Some(&context))
+                            .await
+                        {
+                            Ok((vulns, tests)) => {
+                                all_vulnerabilities.extend(vulns);
+                                total_tests += tests as u64;
+                            }
+                            Err(e) => debug!("SQLi on {} ({}) failed: {}", page_url, param_name, e),
+                        }
+                    }
+                }
             } else if is_graphql_only {
                 info!("  - Skipping SQLi (GraphQL uses parameterized queries)");
             }
@@ -4512,12 +4558,45 @@ async fn execute_standalone_scan(
     // Open Redirect (Professional+)
     if scan_token.is_module_authorized(module_ids::advanced_scanning::OPEN_REDIRECT) {
         info!("  - Testing Open Redirect");
-        let (vulns, tests) = engine
-            .open_redirect_scanner
-            .scan(target, scan_config)
-            .await?;
-        all_vulnerabilities.extend(vulns);
-        total_tests += tests as u64;
+        // OpenRedirectScanner::scan() is a no-op by design: the caller must hand it real
+        // parameters via scan_parameter(). Test redirect-like parameters on the target itself
+        // and on crawled pages.
+        let redirect_like = |name: &str| {
+            let n = name.to_lowercase();
+            [
+                "url", "uri", "redirect", "redir", "next", "return", "ret", "dest", "destination", "goto", "continue",
+                "callback", "forward", "target", "link", "back", "out", "view", "image_url", "returnto", "return_to",
+                "return_url", "redirect_uri", "redirect_url", "success_url", "cancel_url", "checkout_url", "to", "r", "u",
+            ]
+            .iter()
+            .any(|k| n == *k || n.contains("redirect") || n.contains("return") || n.ends_with("_url") || n.ends_with("url"))
+        };
+        let mut redirect_targets: Vec<(String, String)> = Vec::new();
+        for (param_name, _) in &test_params {
+            if redirect_like(param_name) {
+                redirect_targets.push((target.to_string(), param_name.clone()));
+            }
+        }
+        for (page_url, names) in &crawled_param_urls {
+            for param_name in names.iter().take(5) {
+                if redirect_like(param_name) {
+                    redirect_targets.push((page_url.clone(), param_name.clone()));
+                }
+            }
+        }
+        for (page_url, param_name) in redirect_targets.iter().take(40) {
+            match engine
+                .open_redirect_scanner
+                .scan_parameter(page_url, param_name, scan_config)
+                .await
+            {
+                Ok((vulns, tests)) => {
+                    all_vulnerabilities.extend(vulns);
+                    total_tests += tests as u64;
+                }
+                Err(e) => debug!("Open redirect on {} ({}) failed: {}", page_url, param_name, e),
+            }
+        }
     }
 
     // Information Disclosure (Free tier - info_disclosure_basic)

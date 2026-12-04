@@ -1676,9 +1676,45 @@ impl JsSensitiveInfoScanner {
         }
     }
 
+    /// True when every e-mail address in `text` is an obvious placeholder (example.com,
+    /// email@company.com, nimi@yritys.fi, asset names like logo@2x.png ...).
+    fn only_placeholder_emails(text: &str) -> bool {
+        static EMAIL: once_cell::sync::Lazy<Regex> =
+            once_cell::sync::Lazy::new(|| Regex::new(r"([a-z0-9._%+-]+)@([a-z0-9.-]+\.[a-z]{2,})").unwrap());
+        const LOCALS: &[&str] = &[
+            "email", "mail", "name", "user", "username", "your.name", "yourname", "your-name", "your.email", "youremail",
+            "example", "test", "sample", "demo", "foo", "bar", "john.doe", "jane.doe", "firstname.lastname", "first.last",
+            "sahkoposti", "sähköposti", "nimi", "etunimi.sukunimi", "nimi.sukunimi", "osoite", "someone", "name.surname",
+        ];
+        const DOMAINS: &[&str] = &[
+            "example.com", "example.org", "example.net", "example.fi", "company.com", "company.org", "yritys.fi",
+            "yritys.com", "domain.com", "domain.fi", "yourcompany.com", "yourdomain.com", "test.com", "email.com",
+            "mail.com", "sample.com", "acme.com", "foo.com", "bar.com", "site.com", "website.com", "organization.com",
+        ];
+        let mut any = false;
+        for c in EMAIL.captures_iter(text) {
+            any = true;
+            let (local, domain) = (&c[1], &c[2]);
+            let asset = domain.starts_with(|ch: char| ch.is_ascii_digit()) && local.len() < 40 && domain.ends_with("x.png") ;
+            let image_like = ["png", "jpg", "jpeg", "gif", "svg", "webp", "css", "js"].iter().any(|e| domain.ends_with(e));
+            let placeholder = LOCALS.contains(&local) || DOMAINS.iter().any(|d| domain == *d || domain.ends_with(&format!(".{}", d)));
+            if !(placeholder || asset || image_like) {
+                return false;
+            }
+        }
+        any
+    }
+
     /// Check if a match is likely a false positive
     fn is_false_positive(&self, matched: &str, pattern_name: &str, content: &str) -> bool {
         let matched_lower = matched.to_lowercase();
+
+        // Placeholder / example e-mail addresses (form placeholders, docs, i18n strings)
+        if pattern_name.contains("Email") || pattern_name.contains("Employee") {
+            if Self::only_placeholder_emails(&matched_lower) {
+                return true;
+            }
+        }
 
         // Generic API key - skip if it's a placeholder/example
         if pattern_name.contains("API Key")

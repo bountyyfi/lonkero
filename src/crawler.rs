@@ -844,6 +844,12 @@ impl WebCrawler {
             return Err(anyhow::anyhow!("Invalid scheme: {}", url.scheme()));
         }
 
+        // Lab / CI: LONKERO_ALLOW_LOCAL_TARGETS=1 lets the crawler visit loopback and private hosts
+        // (e.g. the regression fixtures). Off by default to keep the SSRF guard.
+        if std::env::var("LONKERO_ALLOW_LOCAL_TARGETS").map(|v| v == "1").unwrap_or(false) {
+            return Ok(url);
+        }
+
         // Block internal/private IPs
         if let Some(host) = url.host_str() {
             // Block localhost variants

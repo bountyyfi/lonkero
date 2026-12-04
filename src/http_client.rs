@@ -108,6 +108,8 @@ const DEFAULT_POOL_MAX_IDLE_TIMEOUT: u64 = 90;
 #[derive(Clone)]
 pub struct HttpClient {
     client: Arc<Client>,
+    /// Same settings as `client` but never follows redirects
+    client_no_redirect: Arc<Client>,
     timeout: Duration,
     max_retries: u32,
     rate_limiter: Option<Arc<AdaptiveRateLimiter>>,
@@ -235,32 +237,34 @@ impl HttpClient {
             reqwest::header::HeaderValue::from_static("?1"),
         );
 
-        let mut client_builder = Client::builder()
-            .timeout(Duration::from_secs(timeout_secs))
-            .danger_accept_invalid_certs(accept_invalid_certs)
-            .redirect(reqwest::redirect::Policy::limited(5))
-            .user_agent(get_browser_user_agent())
-            .default_headers(default_headers)
-            .pool_max_idle_per_host(pool_idle)
-            .pool_idle_timeout(Duration::from_secs(DEFAULT_POOL_MAX_IDLE_TIMEOUT))
-            .tcp_keepalive(Duration::from_secs(60))
-            .tcp_nodelay(true);
+        // Two clients with identical settings: one follows redirects (normal scanning), the other
+        // never does (redirect-sensitive checks need to see the 3xx and its Location header).
+        let build_client = |policy: reqwest::redirect::Policy| -> Result<Client> {
+            let mut client_builder = Client::builder()
+                .timeout(Duration::from_secs(timeout_secs))
+                .danger_accept_invalid_certs(accept_invalid_certs)
+                .redirect(policy)
+                .user_agent(get_browser_user_agent())
+                .default_headers(default_headers.clone())
+                .pool_max_idle_per_host(pool_idle)
+                .pool_idle_timeout(Duration::from_secs(DEFAULT_POOL_MAX_IDLE_TIMEOUT))
+                .tcp_keepalive(Duration::from_secs(60))
+                .tcp_nodelay(true);
+            if http2_enabled {
+                client_builder = client_builder
+                    .http2_adaptive_window(http2_adaptive_window)
+                    .http2_keep_alive_interval(Duration::from_secs(10))
+                    .http2_keep_alive_timeout(Duration::from_secs(20));
+            }
+            client_builder.build().context("Failed to create HTTP client")
+        };
+        let client = build_client(reqwest::redirect::Policy::limited(5))?;
+        let client_no_redirect = build_client(reqwest::redirect::Policy::none())?;
 
-        // Enable HTTP/2 optimizations if configured
-        // Note: Don't use http2_prior_knowledge() as it breaks HTTPS/ALPN negotiation
-        if http2_enabled {
-            client_builder = client_builder
-                .http2_adaptive_window(http2_adaptive_window)
-                .http2_keep_alive_interval(Duration::from_secs(10))
-                .http2_keep_alive_timeout(Duration::from_secs(20));
-        }
-
-        let client = client_builder
-            .build()
-            .context("Failed to create HTTP client")?;
 
         Ok(Self {
             client: Arc::new(client),
+            client_no_redirect: Arc::new(client_no_redirect),
             timeout: Duration::from_secs(timeout_secs),
             max_retries,
             rate_limiter: None,
@@ -414,6 +418,36 @@ impl HttpClient {
         } else {
             Ok(r)
         }
+    }
+
+    /// GET without following redirects, so the caller sees the 3xx status and its `Location`
+    /// header. Used by redirect-sensitive checks (open redirect, auth redirects).
+    pub async fn get_no_follow(&self, url: &str) -> Result<HttpResponse> {
+        if let Some(limiter) = &self.rate_limiter {
+            limiter.wait_for_slot(url).await?;
+        }
+        let started = std::time::Instant::now();
+        let response = self
+            .client_no_redirect
+            .get(url)
+            .send()
+            .await
+            .map_err(|e| anyhow::anyhow!("request to {} failed: {}", url, e))?;
+        let status_code = response.status().as_u16();
+        let mut headers = std::collections::HashMap::with_capacity(response.headers().len());
+        for (k, v) in response.headers().iter() {
+            if let Ok(value) = v.to_str() {
+                headers.insert(k.as_str().to_string(), value.to_string());
+            }
+        }
+        let bytes = response.bytes().await.unwrap_or_default();
+        let take = bytes.len().min(self.max_body_size);
+        Ok(HttpResponse {
+            status_code,
+            body: String::from_utf8_lossy(&bytes[..take]).to_string(),
+            headers,
+            duration_ms: started.elapsed().as_millis() as u64,
+        })
     }
 
     /// Set rate limiter for this client

@@ -331,9 +331,10 @@ impl Cve202555183Scanner {
     /// Check if detected version is vulnerable to CVE-2025-55183
     fn check_vulnerability_status(&self, version: &Option<String>) -> (bool, String) {
         let Some(ver) = version else {
+            // No version evidence is not evidence of vulnerability: do not raise a finding.
             return (
-                true,
-                "Version could not be determined - assume vulnerable until verified.".to_string(),
+                false,
+                "Version could not be determined - verify manually against the patched releases.".to_string(),
             );
         };
 
@@ -341,8 +342,8 @@ impl Cve202555183Scanner {
         let parts: Vec<&str> = ver.split('.').collect();
         if parts.len() < 2 {
             return (
-                true,
-                format!("Invalid version format: {} - assume vulnerable.", ver),
+                false,
+                format!("Unrecognised version format: {} - verify manually.", ver),
             );
         }
 

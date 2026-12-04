@@ -375,7 +375,9 @@ impl SsrfBlindScanner {
         baseline_response: &HttpResponse,
         baseline_duration: std::time::Duration,
     ) -> Option<Vulnerability> {
-        let body_lower = response.body.to_lowercase();
+        // Servers often echo the rejected value in a validation error; strip any reflection of
+        // the payload so our own callback hostnames / metadata URLs can never count as evidence.
+        let body_lower = Self::strip_reflection(&response.body.to_lowercase(), payload);
         let baseline_lower = baseline_response.body.to_lowercase();
 
         // Check if response changed from baseline
@@ -417,11 +419,11 @@ impl SsrfBlindScanner {
         // 2. RESPONSE-BASED DETECTION
         // Check for callback indicators or metadata access in response
         let callback_indicators = [
-            "callback",
-            "oob",
             "dns-probe",
             "burpcollaborator",
             "bountyy.fi/callback",
+            "dns.oob.test",
+            "callback.internal",
         ];
 
         for indicator in &callback_indicators {
@@ -446,15 +448,12 @@ impl SsrfBlindScanner {
         // 3. METADATA SERVICE DETECTION (even if not fully exposed)
         // Check for partial metadata leakage
         let metadata_indicators = [
-            "ami-",
-            "i-0", // AWS instance ID prefix
-            "instance-",
-            "metadata",
+            "ami-id",
+            "ami-launch-index",
+            "instance-id",
             "security-credentials",
-            "oauth2/token",
             "computemetadata",
-            "project-id",
-            "subscriptionid",
+            "\"subscriptionid\"",
         ];
 
         for indicator in &metadata_indicators {
@@ -488,8 +487,6 @@ impl SsrfBlindScanner {
             "connection refused",
             "connection timeout",
             "no route to host",
-            "port",
-            "protocol",
         ];
 
         for indicator in &internal_service_indicators {
@@ -512,28 +509,9 @@ impl SsrfBlindScanner {
             }
         }
 
-        // 5. PROTOCOL-SPECIFIC DETECTION
-        // Different protocols may cause different behaviors
-        if (payload.starts_with("gopher://")
-            || payload.starts_with("dict://")
-            || payload.starts_with("ldap://")
-            || payload.starts_with("ftp://"))
-            && significant_change
-        {
-            // Alternative protocols with response change indicates SSRF processing
-            return Some(self.create_vulnerability(
-                parameter,
-                payload,
-                test_url,
-                "Blind SSRF detected - non-HTTP protocol support indicates SSRF vulnerability",
-                Confidence::Medium,
-                format!(
-                    "Server processed non-HTTP protocol ({}), response differs from baseline. \
-                    Alternative protocol support is strong SSRF indicator.",
-                    payload.split("://").next().unwrap_or("unknown")
-                ),
-            ));
-        }
+        // A changed response for gopher:// / dict:// / ldap:// / ftp:// payloads is NOT evidence:
+        // validation errors differ from baseline for any rejected value. Only an actual
+        // out-of-band callback, timing, or leaked metadata (above) may produce a finding.
 
         None
     }
@@ -634,6 +612,28 @@ impl SsrfBlindScanner {
         false
     }
 
+    /// Remove reflections of the payload (raw, percent-encoded, JSON-escaped, and its unique host label).
+    fn strip_reflection(body_lower: &str, payload: &str) -> String {
+        let p = payload.to_lowercase();
+        let mut out = body_lower.to_string();
+        let encoded = urlencoding::encode(&p).to_lowercase();
+        let escaped = p.replace('/', "\\/");
+        for needle in [p.as_str(), encoded.as_str(), escaped.as_str()] {
+            if needle.len() >= 4 {
+                out = out.replace(needle, "");
+            }
+        }
+        // unique callback id = first label of the payload host
+        if let Some(host) = p.split("://").nth(1).and_then(|r| r.split(['/', '?', ':']).next()) {
+            if let Some(label) = host.split('.').next() {
+                if label.len() >= 10 {
+                    out = out.replace(label, "");
+                }
+            }
+        }
+        out
+    }
+
     /// Create a vulnerability record for blind SSRF
     fn create_vulnerability(
         &self,
@@ -647,7 +647,7 @@ impl SsrfBlindScanner {
         Vulnerability {
             id: format!("ssrf_blind_{}", uuid::Uuid::new_v4().to_string()),
             vuln_type: "Blind Server-Side Request Forgery (SSRF) with OOB".to_string(),
-            severity: Severity::Critical,
+            severity: if confidence == Confidence::High { Severity::High } else { Severity::Medium },
             confidence,
             category: "SSRF".to_string(),
             url: test_url.to_string(),
@@ -657,13 +657,13 @@ impl SsrfBlindScanner {
                 "Blind SSRF vulnerability detected in parameter '{}'. {}. \
                 The application makes requests to attacker-controlled URLs without returning direct output, \
                 potentially exposing cloud metadata, internal services, or enabling network pivoting. \
-                This was detected using Out-of-Band (OOB) callback techniques and timing analysis.",
+                Detected heuristically (timing / response analysis); no out-of-band callback was received, so this is unconfirmed and needs manual verification.",
                 parameter, description
             ),
             evidence: Some(evidence),
             cwe: "CWE-918".to_string(),
-            cvss: 9.1,
-            verified: true,
+            cvss: 7.5,
+            verified: false,
             false_positive: false,
             remediation: r#"IMMEDIATE ACTION REQUIRED - Blind SSRF:
 1. Validate and sanitize all URLs from user input using strict allowlists

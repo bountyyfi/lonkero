@@ -720,6 +720,19 @@ pub struct VulnCollector {
     reporter: Option<ScanReporter>,
 }
 
+/// Confidence gate: a finding that no scanner could verify must not be reported as CRITICAL.
+/// Heuristic detections are capped at HIGH (and CVSS at 8.9) so triage effort goes to proven issues.
+pub fn apply_confidence_gate(v: &mut Vulnerability) {
+    use crate::types::Severity;
+    if !v.verified && v.severity == Severity::Critical {
+        v.severity = Severity::High;
+        if v.cvss > 8.9 {
+            v.cvss = 8.9;
+        }
+        v.description.push_str(" [Severity capped at HIGH: the finding is not verified.]");
+    }
+}
+
 impl VulnCollector {
     pub fn new() -> Self {
         Self {
@@ -728,7 +741,8 @@ impl VulnCollector {
         }
     }
 
-    pub fn push(&mut self, v: Vulnerability) {
+    pub fn push(&mut self, mut v: Vulnerability) {
+        apply_confidence_gate(&mut v);
         if let Some(r) = &self.reporter {
             r.finding(&v);
         }
