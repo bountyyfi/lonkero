@@ -174,6 +174,45 @@ pub struct JsMinerScanner {
     http_client: Arc<HttpClient>,
 }
 
+/// True when the quoted value of a `secret = "..."` style match could plausibly be a real credential.
+/// Rejects placeholders, words/identifiers and low-entropy strings (e.g. library constants).
+fn looks_like_real_secret_value(evidence: &str) -> bool {
+    let re = match Regex::new(r#"["']([^"']{4,})["']"#) {
+        Ok(r) => r,
+        Err(_) => return true,
+    };
+    let value = match re.captures(evidence) {
+        Some(c) => c[1].to_string(),
+        None => return false,
+    };
+    let lower = value.to_lowercase();
+    const PLACEHOLDERS: &[&str] = &[
+        "redact", "placeholder", "example", "changeme", "change_me", "your", "xxxx", "****", "dummy",
+        "sample", "undefined", "null", "todo", "password", "required", "not set", "hidden", "masked",
+        "removed", "n/a", "client_secret", "secret",
+    ];
+    if value.chars().any(|c| c.is_whitespace() || "<>{}$%".contains(c)) {
+        return false;
+    }
+    if PLACEHOLDERS.iter().any(|p| lower.contains(p)) {
+        return false;
+    }
+    let has_digit = value.chars().any(|c| c.is_ascii_digit());
+    let has_upper = value.chars().any(|c| c.is_ascii_uppercase());
+    let has_lower = value.chars().any(|c| c.is_ascii_lowercase());
+    let classes = has_digit as u8 + has_upper as u8 + has_lower as u8;
+    if value.len() < 20 && classes < 2 {
+        return false;
+    }
+    let mut counts = std::collections::HashMap::new();
+    for c in value.chars() {
+        *counts.entry(c).or_insert(0usize) += 1;
+    }
+    let n = value.chars().count() as f64;
+    let entropy: f64 = counts.values().map(|&k| { let p = k as f64 / n; -p * p.log2() }).sum();
+    entropy >= 3.0
+}
+
 impl JsMinerScanner {
     pub fn new(http_client: Arc<HttpClient>) -> Self {
         Self { http_client }
@@ -4404,7 +4443,7 @@ impl JsMinerScanner {
                     evidence.ends_with("+") ||
                     evidence.starts_with("+");
 
-                if !is_false_positive {
+                if !is_false_positive && looks_like_real_secret_value(&evidence) {
                     self.add_unique_vuln(vulnerabilities, seen_evidence, self.create_vulnerability(
                         "Secret Value Exposed",
                         location,

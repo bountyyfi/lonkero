@@ -457,7 +457,7 @@ function renderView(light){
   $('errbox').innerHTML = s.error ? '<div class="err">'+esc(s.error)+'</div>' : '';
 
   const rc = recon[(s.targets||[])[0]];
-  const tabs = [['recon','Recon',rc&&rc.state==='ok'?rc.data.headers.grade:(rc&&rc.state==='loading'?'…':'')],['findings','Findings',cur.findings.length-oc.triaged],['checks','Checks',cur.modules.filter(Boolean).length],['log','Live log',cur.logs.length],['diff','Diff',diffState.data?diffState.data.counts.new+' new':'']];
+  const tabs = [['recon','Recon',rc&&rc.state==='ok'?rc.data.headers.grade:(rc&&rc.state==='loading'?'…':'')],['findings','Findings',cur.findings.length-oc.triaged],['checks','Checks',cur.modules.filter(Boolean).length],['log','Live log',cur.logs.length],['diff','Diff',diffState.data?diffState.data.counts.new+' new':''],['ai','AI','']];
   if (cur.dorks.length) tabs.push(['dorks','Dorks',cur.dorks.length]);
   setHtml($('tabs'), tabs.map(t => '<div class="tab'+(tab===t[0]?' on':'')+'" data-t="'+t[0]+'">'+t[1]+(t[2]!==''?'<span class="c">'+t[2]+'</span>':'')+'</div>').join(''));
   $('tabs').querySelectorAll('.tab').forEach(n => n.onclick = () => { tab = n.dataset.t; renderView(); });
@@ -515,11 +515,60 @@ function renderTab(light){
       return '<div class="'+esc(cls)+'"><span class="ts">'+esc(l.ts.substr(11,8))+'</span>'+esc(l.msg)+'</div>';
     }).join('');
     if (autoscroll) lg.scrollTop = lg.scrollHeight;
+  } else if (tab === 'ai') {
+    renderAI(body);
   } else if (tab === 'diff') {
     renderDiff(light);
   } else if (tab === 'dorks') {
     body.innerHTML = cur.dorks.map(d => '<div class="dsec">'+esc(d.target)+'</div><div class="dork">'+esc(d.text)+'</div>').join('');
   }
+}
+
+
+// ---------------- AI handoff (copy-paste context for continuing authorised testing) ----------------
+function buildAIPrompt(){
+  const s = cur.snap, target = (s.targets||[]).join(', ');
+  const rc = recon[(s.targets||[])[0]], d = rc && rc.state==='ok' ? rc.data : null;
+  const L = [];
+  L.push('# Authorised security test – scan handoff');
+  L.push('I am authorised to test the target(s) below. Use this data from a Lonkero scan to continue testing. Do not test anything outside this scope.');
+  L.push('');
+  L.push('## Scope / scan');
+  L.push('- Targets: '+target); L.push('- Mode: '+(s.mode||'')+' · status: '+s.status+' · tests run: '+(s.testsRun||0));
+  const oc = openCounts(); L.push('- Open findings: '+SEVS.map(k=>k+'='+(oc.c[k]||0)).join(', '));
+  if (d){
+    L.push(''); L.push('## Detected technologies');
+    L.push(d.technologies.map(t=>t.name+' ('+t.category+')'+(t.evidence?' – '+t.evidence:'')).join('\n')||'none');
+    L.push(''); L.push('## Passive findings (headers, cookies, exposure)');
+    L.push(d.findings.map(f=>'- ['+f.severity+'] '+f.kind+': '+f.title+(f.detail?' – '+f.detail:'')).join('\n')||'none');
+    L.push(''); L.push('## Secrets / tokens seen in client code (verify manually, many are public IDs)');
+    L.push(d.secrets.map(x=>'- '+(x.kind||x.name||'secret')+' @ '+(x.where||x.url||'')+(x.value?': '+x.value:'')).join('\n')||'none');
+    L.push(''); L.push('## Endpoints discovered in JS/HTML');
+    L.push(d.endpoints.slice(0,200).map(e=>'- '+(typeof e==='string'?e:(e.method?e.method+' ':'')+(e.url||e.path||JSON.stringify(e)))).join('\n')||'none');
+  }
+  L.push(''); L.push('## Scanner findings');
+  const fl = cur.findings.filter(f=>!isHidden(f));
+  L.push(fl.map(f=>'- ['+String(f.severity).toUpperCase()+'] '+(f.vuln_type||f.title||f.type)+' | '+(f.url||'')+(f.parameter?' | param: '+f.parameter:'')+(f.cwe?' | '+f.cwe:'')+(f.confidence?' | confidence: '+f.confidence:'')+(f.verified?' | verified':' | UNVERIFIED')+(f.evidence?'\n    evidence: '+String(f.evidence).slice(0,300):'')).join('\n')||'none');
+  L.push(''); L.push('## Checks run');
+  L.push(cur.modules.filter(Boolean).map(m=>'- '+m.label+' ['+m.status+', '+(m.tests||0)+' tests, '+(m.findings||0)+' findings]').join('\n')||'none');
+  const skipped = cur.logs.filter(l=>/\[SKIP\]|incompatible|failed|blocked|WAF/i.test(l.msg)).slice(0,40).map(l=>'- '+l.msg);
+  if (skipped.length){ L.push(''); L.push('## Skipped / blocked / WAF notes'); L.push(skipped.join('\n')); }
+  L.push(''); L.push('## What I want you to do next');
+  L.push('1. Triage each finding above: mark likely false positives (e.g. library constants, public SPA client IDs) and explain why.');
+  L.push('2. For each real or UNVERIFIED finding, give a safe, non-destructive manual confirmation step (curl/browser) and what a positive result looks like.');
+  L.push('3. Using the technologies and endpoints, propose the next tests in priority order (auth/authz and IDOR on the API endpoints, injection on parameters, framework-specific CVE checks, misconfigurations, secrets validity).');
+  L.push('4. Cover what the scan skipped or could not reach (license-gated modules, WAF-blocked paths, authenticated areas).');
+  L.push('5. Keep requests low-rate and read-only unless I say otherwise; report back with exact requests/responses so I can paste them in.');
+  return L.join('\n');
+}
+function renderAI(body){
+  const prev = $('aiTxt') ? $('aiTxt').value : null;
+  if (prev !== null && cur.snap.status==='running'){ /* refresh below */ }
+  const txt = buildAIPrompt();
+  if ($('aiTxt') && cur.snap.status!=='running' && $('aiTxt').dataset.sid===String(cur.snap.id)) return;
+  body.innerHTML = '<div class="tools"><button class="sm" id="aiCopy">Copy for AI</button> <span style="color:var(--mut)" id="aiMsg">All recon, passive and scanner findings, checks run and suggested next steps. Paste into your AI assistant.</span></div><textarea id="aiTxt" readonly style="width:100%;height:60vh;font-family:monospace;font-size:12px"></textarea>';
+  $('aiTxt').value = txt; $('aiTxt').dataset.sid = String(cur.snap.id);
+  $('aiCopy').onclick = async () => { try { await navigator.clipboard.writeText($('aiTxt').value); } catch(e){ $('aiTxt').select(); document.execCommand('copy'); } $('aiMsg').textContent = 'Copied.'; };
 }
 
 // ---------------- diff ----------------
