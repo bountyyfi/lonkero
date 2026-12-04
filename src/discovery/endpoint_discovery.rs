@@ -69,43 +69,58 @@ impl EndpointDiscovery {
         // Get baseline response for comparison
         let baseline = self.get_baseline_response(base_url).await;
 
-        for path in Self::get_wordlist() {
+        // API-first paths: probed before the generic wordlist so API targets
+        // (JSON root, no HTML to crawl) still surface their docs/schema quickly.
+        let mut paths: Vec<&'static str> = vec![
+            "/openapi.json", "/swagger.json", "/swagger/v1/swagger.json", "/api-docs", "/v3/api-docs",
+            "/v2/api-docs", "/docs", "/redoc", "/swagger-ui/", "/swagger-ui.html", "/graphql",
+            "/graphiql", "/api", "/api/v1", "/api/v2", "/v1", "/v2", "/health", "/healthz",
+            "/status", "/metrics", "/actuator", "/actuator/health", "/actuator/env", "/.well-known/openid-configuration",
+            "/api/users", "/api/me", "/api/admin", "/api/config", "/api/debug", "/api/health",
+        ];
+        paths.extend(Self::get_wordlist());
+
+        // Concurrent probing (was strictly sequential: ~1000 round trips one at a time).
+        use futures::stream::{self, StreamExt};
+        let mut urls: Vec<(String, &'static str)> = Vec::new();
+        for path in paths {
             let url = format!("{}{}", base_url, path);
-
-            if checked.contains(&url) {
-                continue;
-            }
-            checked.insert(url.clone());
-
-            match self.http_client.get(&url).await {
-                Ok(response) => {
-                    // Skip if matches baseline (likely custom 404)
-                    if self.is_false_positive(&response, &baseline) {
-                        continue;
-                    }
-
-                    // Interesting status codes
-                    if self.is_interesting_response(response.status_code) {
-                        let category = Self::categorize_path(path);
-                        let redirect = response.header("location").map(|s| s.to_string());
-
-                        debug!(
-                            "[EndpointDiscovery] Found: {} ({})",
-                            url, response.status_code
-                        );
-
-                        discovered.push(DiscoveredEndpoint {
-                            url,
-                            status_code: response.status_code,
-                            content_length: response.body.len(),
-                            redirect_location: redirect,
-                            category,
-                        });
-                    }
-                }
-                Err(_) => continue,
+            if checked.insert(url.clone()) {
+                urls.push((url, path));
             }
         }
+
+        let results: Vec<Option<DiscoveredEndpoint>> = stream::iter(urls)
+            .map(|(url, path)| {
+                let client = Arc::clone(&self.http_client);
+                let baseline = baseline.clone();
+                async move {
+                    let response = match client.get(&url).await {
+                        Ok(r) => r,
+                        Err(_) => return None,
+                    };
+                    if self.is_false_positive(&response, &baseline) {
+                        return None;
+                    }
+                    if !self.is_interesting_response(response.status_code) {
+                        return None;
+                    }
+                    let category = Self::categorize_path(path);
+                    let redirect = response.header("location").map(|s| s.to_string());
+                    debug!("[EndpointDiscovery] Found: {} ({})", url, response.status_code);
+                    Some(DiscoveredEndpoint {
+                        url,
+                        status_code: response.status_code,
+                        content_length: response.body.len(),
+                        redirect_location: redirect,
+                        category,
+                    })
+                }
+            })
+            .buffer_unordered(20)
+            .collect()
+            .await;
+        discovered.extend(results.into_iter().flatten());
 
         info!(
             "[EndpointDiscovery] Discovered {} endpoints",
