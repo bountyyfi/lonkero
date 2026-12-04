@@ -1916,8 +1916,26 @@ impl OpenRedirectScanner {
             urlencoding::encode(payload).to_string()
         };
 
-        if url.contains('?') {
-            format!("{}&{}={}", url, param_name, encoded_payload)
+        if let Some((base, query)) = url.split_once('?') {
+            // Replace the parameter if it already exists; appending a duplicate would make
+            // most servers read the original (first) value and hide the redirect.
+            let mut replaced = false;
+            let mut parts: Vec<String> = query
+                .split('&')
+                .filter(|p| !p.is_empty())
+                .map(|p| {
+                    if p.split('=').next() == Some(param_name) {
+                        replaced = true;
+                        format!("{}={}", param_name, encoded_payload)
+                    } else {
+                        p.to_string()
+                    }
+                })
+                .collect();
+            if !replaced {
+                parts.push(format!("{}={}", param_name, encoded_payload));
+            }
+            format!("{}?{}", base, parts.join("&"))
         } else {
             format!("{}?{}={}", url, param_name, encoded_payload)
         }
@@ -1931,10 +1949,12 @@ impl OpenRedirectScanner {
         match self.http_client.get_no_follow(&test_url).await {
             Ok(response) => Some(BaselineResponse {
                 status_code: response.status_code,
-                has_location_header: response
-                    .headers
-                    .iter()
-                    .any(|(k, _)| k.to_lowercase() == "location"),
+                // Only a redirect that does NOT follow the supplied value (always redirects,
+                // e.g. to a login page) makes later findings suspect. A Location that echoes
+                // the probe value is exactly what a real open redirect looks like.
+                has_location_header: response.headers.iter().any(|(k, v)| {
+                    k.to_lowercase() == "location" && !v.contains("same-origin-test.local")
+                }),
                 body_length: response.body.len(),
             }),
             Err(_) => None,

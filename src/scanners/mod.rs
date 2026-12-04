@@ -102,6 +102,7 @@ pub mod mass_assignment_advanced;
 pub mod merlin;
 pub mod mfa;
 pub mod nextjs_security;
+pub mod framework_cves_2026;
 pub mod nis2_scanner;
 pub mod nosql;
 pub mod nosql_injection;

@@ -3217,7 +3217,7 @@ async fn execute_standalone_scan(
 
     // Parameters that live on CRAWLED pages (e.g. /item?id=1), not on the scan target itself.
     // Without this, SQLi / open-redirect tests only ever saw the target URL's own parameters.
-    let crawled_param_urls: Vec<(String, Vec<String>)> = {
+    let mut crawled_param_urls: Vec<(String, Vec<String>)> = {
         let mut out: Vec<(String, Vec<String>)> = Vec::new();
         let mut seen = std::collections::HashSet::new();
         if let Some(cr) = &crawl_results {
@@ -3243,6 +3243,23 @@ async fn execute_standalone_scan(
         }
         out
     };
+
+    // Framework-aware targets: Next.js /_next/data/<buildId>/*.json and /api/* routes that
+    // carry real query parameters are handed to the same injection scanners as crawled pages.
+    if detected_technologies.iter().any(|t| t.to_lowercase().contains("next")) {
+        let fw = lonkero_scanner::scanners::framework_cves_2026::FrameworkCves2026Scanner::new(
+            Arc::clone(&engine.http_client),
+        );
+        let extra = fw.discover_nextjs_targets(target).await;
+        if !extra.is_empty() {
+            info!("  - Next.js: {} data/API route(s) with parameters added as injection targets", extra.len());
+            for (u, names) in extra {
+                if !crawled_param_urls.iter().any(|(x, _)| *x == u) && crawled_param_urls.len() < 30 {
+                    crawled_param_urls.push((u, names));
+                }
+            }
+        }
+    }
 
     // Only test parameters that actually exist
     let has_real_params = !test_params.is_empty();
@@ -4762,6 +4779,22 @@ async fn execute_standalone_scan(
             .nextjs_security_scanner
             .scan(target, scan_config)
             .await?;
+        all_vulnerabilities.extend(vulns);
+        total_tests += tests as u64;
+    }
+
+    // 2026 framework advisories: WordPress / Drupal / Rails (non-destructive version + exposure checks)
+    if (scan_token.is_module_authorized(module_ids::cms_security::WORDPRESS_SCANNER)
+        || scan_token.is_module_authorized(module_ids::cms_security::DRUPAL_SCANNER)
+        || scan_token.is_module_authorized(module_ids::cms_security::RAILS_SCANNER))
+        && (scan_config.only_modules.is_empty()
+            || scan_config.should_run_any_module(&["framework_cves_2026", "wordpress_scanner", "drupal_scanner", "rails_scanner"]))
+    {
+        info!("  - Testing 2026 framework advisories (WordPress/Drupal/Rails)");
+        let fw = lonkero_scanner::scanners::framework_cves_2026::FrameworkCves2026Scanner::new(
+            Arc::clone(&engine.http_client),
+        );
+        let (vulns, tests) = fw.scan(target).await?;
         all_vulnerabilities.extend(vulns);
         total_tests += tests as u64;
     }
