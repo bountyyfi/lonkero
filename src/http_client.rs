@@ -118,6 +118,8 @@ pub struct HttpClient {
     response_analyzer: Option<Arc<ResponseAnalyzer>>,
     /// Optional intelligence bus for broadcasting findings
     intelligence_bus: Option<Arc<IntelligenceBus>>,
+    /// Optional real-browser transport (Browser-Assist): in-scope requests go through Chrome
+    browser: Arc<std::sync::RwLock<Option<Arc<crate::browser_assist::BrowserAssistClient>>>>,
 }
 
 impl HttpClient {
@@ -256,7 +258,42 @@ impl HttpClient {
             max_body_size: MAX_BODY_SIZE,
             response_analyzer: None,
             intelligence_bus: None,
+            browser: Arc::new(std::sync::RwLock::new(None)),
         })
+    }
+
+    /// Route in-scope requests through the Browser-Assist Chrome (real browser TLS).
+    pub fn set_browser(&self, browser: Option<Arc<crate::browser_assist::BrowserAssistClient>>) {
+        if let Ok(mut g) = self.browser.write() {
+            *g = browser;
+        }
+    }
+
+    /// Try the browser transport. `None` means "use the normal client" (no browser,
+    /// URL out of scope, or the browser request failed).
+    async fn browser_request(
+        &self,
+        method: &str,
+        url: &str,
+        headers: Option<std::collections::HashMap<String, String>>,
+        body: Option<String>,
+    ) -> Option<Result<HttpResponse>> {
+        let b = self.browser.read().ok()?.clone()?;
+        if !b.is_connected() || !b.scope().is_in_scope(url) {
+            return None;
+        }
+        match b.request(url, method, headers, body, self.timeout.as_millis() as u64).await {
+            Ok(r) => Some(Ok(HttpResponse {
+                status_code: r.status,
+                body: r.body,
+                headers: r.headers,
+                duration_ms: r.duration,
+            })),
+            Err(e) => {
+                tracing::debug!("[Browser-Assist] {} {} failed in browser ({}), using direct client", method, url, e);
+                None
+            }
+        }
     }
 
     /// Set rate limiter for this client
@@ -500,6 +537,10 @@ impl HttpClient {
             limiter.wait_for_slot(url).await?;
         }
 
+        if let Some(r) = self.browser_request("GET", url, None, None).await {
+            return r;
+        }
+
         let mut attempts = 0;
         let mut last_error = None;
 
@@ -608,6 +649,10 @@ impl HttpClient {
             limiter.wait_for_slot(url).await?;
         }
 
+        if let Some(r) = self.browser_request("POST", url, Some([("Content-Type".to_string(), "application/x-www-form-urlencoded".to_string())].into_iter().collect()), Some(body.clone())).await {
+            return r;
+        }
+
         let mut attempts = 0;
         let mut last_error = None;
 
@@ -677,6 +722,10 @@ impl HttpClient {
             limiter.wait_for_slot(url).await?;
         }
 
+        if let Some(r) = self.browser_request("PUT", url, None, Some(body.to_string())).await {
+            return r;
+        }
+
         let mut attempts = 0;
         let mut last_error = None;
 
@@ -744,6 +793,10 @@ impl HttpClient {
             limiter.wait_for_slot(url).await?;
         }
 
+        if let Some(r) = self.browser_request("DELETE", url, None, None).await {
+            return r;
+        }
+
         let mut attempts = 0;
         let mut last_error = None;
 
@@ -807,6 +860,10 @@ impl HttpClient {
         // Wait for rate limiter slot if enabled
         if let Some(limiter) = &self.rate_limiter {
             limiter.wait_for_slot(url).await?;
+        }
+
+        if let Some(r) = self.browser_request("POST", url, Some(headers.iter().cloned().collect()), Some(body.to_string())).await {
+            return r;
         }
 
         let mut attempts = 0;
@@ -878,6 +935,10 @@ impl HttpClient {
             limiter.wait_for_slot(url).await?;
         }
 
+        if let Some(r) = self.browser_request("POST", url, Some([("Content-Type".to_string(), "application/json".to_string())].into_iter().collect()), Some(json.to_string())).await {
+            return r;
+        }
+
         let mut attempts = 0;
         let mut last_error = None;
         let body = json.to_string();
@@ -946,6 +1007,10 @@ impl HttpClient {
         // Wait for rate limiter slot if enabled
         if let Some(limiter) = &self.rate_limiter {
             limiter.wait_for_slot(url).await?;
+        }
+
+        if let Some(r) = self.browser_request("POST", url, Some([("Content-Type".to_string(), "application/x-www-form-urlencoded".to_string())].into_iter().collect()), Some(form_data.to_string())).await {
+            return r;
         }
 
         let mut attempts = 0;
@@ -1021,6 +1086,10 @@ impl HttpClient {
             limiter.wait_for_slot(url).await?;
         }
 
+        if let Some(r) = self.browser_request("GET", url, Some(headers.iter().cloned().collect()), None).await {
+            return r;
+        }
+
         let mut attempts = 0;
         let mut last_error = None;
 
@@ -1088,6 +1157,10 @@ impl HttpClient {
         // Wait for rate limiter slot if enabled
         if let Some(limiter) = &self.rate_limiter {
             limiter.wait_for_slot(url).await?;
+        }
+
+        if let Some(r) = self.browser_request(method, url, None, None).await {
+            return r;
         }
 
         let mut attempts = 0;

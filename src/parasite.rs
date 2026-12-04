@@ -226,6 +226,7 @@ impl ParasiteClient {
         .map_err(|e| anyhow!("Chrome launch task failed: {}", e))??;
         let browser = Arc::new(browser);
 
+        let ua: String = browser.get_version().map(|v| v.user_agent.replace("HeadlessChrome", "Chrome")).unwrap_or_default();
         if let Ok(v) = browser.get_version() {
             *browser_info.write().await = Some(BrowserInfo {
                 user_agent: v.user_agent,
@@ -247,19 +248,21 @@ impl ParasiteClient {
         });
 
         // Worker: plays the role the extension used to play.
+        let ua = Arc::new(ua);
         let tabs: Arc<StdMutex<HashMap<String, Arc<headless_chrome::Tab>>>> =
             Arc::new(StdMutex::new(HashMap::new()));
-        let gate = Arc::new(tokio::sync::Semaphore::new(8));
+        let gate = Arc::new(tokio::sync::Semaphore::new(16));
         tokio::spawn(async move {
             while let Some(req) = request_rx.recv().await {
                 let browser = browser.clone();
                 let tabs = tabs.clone();
+                let ua = ua.clone();
                 let pending = pending_requests.clone();
                 let gate = gate.clone();
                 tokio::spawn(async move {
                     let _permit = gate.acquire_owned().await;
                     let id = req.id;
-                    let resp = tokio::task::spawn_blocking(move || chrome_fetch(&browser, &tabs, req))
+                    let resp = tokio::task::spawn_blocking(move || chrome_fetch(&browser, &tabs, &ua, req))
                         .await
                         .unwrap_or_else(|e| chrome_error(id, format!("worker panic: {}", e)));
                     if let Some(tx) = pending.write().await.remove(&id) {
@@ -591,11 +594,14 @@ fn chrome_error(id: u64, msg: String) -> ParasiteResponse {
 
 type TabMap = std::sync::Mutex<HashMap<String, Arc<headless_chrome::Tab>>>;
 
-fn chrome_tab_for(browser: &headless_chrome::Browser, tabs: &TabMap, origin: &str) -> Result<Arc<headless_chrome::Tab>> {
+fn chrome_tab_for(browser: &headless_chrome::Browser, tabs: &TabMap, ua: &str, origin: &str) -> Result<Arc<headless_chrome::Tab>> {
     if let Some(t) = tabs.lock().unwrap().get(origin) {
         return Ok(t.clone());
     }
     let tab = browser.new_tab().map_err(|e| anyhow!("new tab: {}", e))?;
+    if !ua.is_empty() {
+        let _ = tab.set_user_agent(ua, None, None); // no "HeadlessChrome" marker
+    }
     // Sit on the target origin so fetch() is same-origin (no CORS limits, real cookies).
     let _ = tab.navigate_to(&format!("{}/", origin));
     let _ = tab.wait_until_navigated();
@@ -603,14 +609,14 @@ fn chrome_tab_for(browser: &headless_chrome::Browser, tabs: &TabMap, origin: &st
     Ok(tab)
 }
 
-fn chrome_fetch(browser: &headless_chrome::Browser, tabs: &TabMap, req: ParasiteRequest) -> ParasiteResponse {
+fn chrome_fetch(browser: &headless_chrome::Browser, tabs: &TabMap, ua: &str, req: ParasiteRequest) -> ParasiteResponse {
     let id = req.id;
     let parsed = match url::Url::parse(&req.url) {
         Ok(u) => u,
         Err(e) => return chrome_error(id, format!("invalid url: {}", e)),
     };
     let origin = parsed.origin().ascii_serialization();
-    let tab = match chrome_tab_for(browser, tabs, &origin) {
+    let tab = match chrome_tab_for(browser, tabs, ua, &origin) {
         Ok(t) => t,
         Err(e) => return chrome_error(id, e.to_string()),
     };

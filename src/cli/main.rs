@@ -1614,6 +1614,11 @@ async fn run_scan(
 
     // Create scan engine
     let engine = Arc::new(ScanEngine::new(scanner_config.clone())?);
+    // Browser-Assist: route every in-scope scanner request through the real Chrome
+    if let Some(ref c) = browser_assist_client {
+        engine.http_client.set_browser(Some(c.clone()));
+        info!("[Browser-Assist] Scanner HTTP traffic now routed through Chrome (in-scope URLs)");
+    }
     info!("[OK] Scan engine initialized with {} scanner modules", 60);
 
     // Auto-download ML model if not cached (one-way: model downloaded, no data uploaded)
