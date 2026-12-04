@@ -47,6 +47,7 @@ pub mod errors;
 
 // Live scan event stream (web UI)
 pub mod events;
+pub mod monitor;
 pub mod metrics;
 pub mod retry;
 

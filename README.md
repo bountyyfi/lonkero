@@ -252,6 +252,18 @@ Notes: scans run one at a time (extra scans are queued); the UI is bound to loop
 API call needs the token, so do not expose it without a TLS reverse proxy or SSH tunnel. Licensing and scan
 authorization work exactly as in the CLI and happen once at server start.
 
+### Monitor (replaces the browser extension for most workflows)
+
+The **Monitor** tab in the web UI ports the extension's passive analysis: technology detection, security-header
+grade (A+–F) and CSP analysis, cookie audit, JWT analysis, 50+ secret patterns, endpoint / GraphQL / cloud-storage
+discovery, forms (CSRF), HTML comments, mixed content, source maps and open-redirect parameters. One-click buttons
+(XSS, SQLi, Deep XSS/SQLi, CMS, Fuzz Forms, Fuzz GraphQL, JS Secrets, JWT, CORS/Redirect, WAF Bypass, Merlin) start
+the matching Rust scanner modules, passing the cookie / headers you entered ("scan with this session").
+
+Differences from the extension: Monitor fetches the page and its scripts server-side and does not execute JavaScript,
+so it does not see traffic of your own browser tabs. Browser-Assist (real-browser TLS fingerprint routing) still needs
+the extension in `browser-assist-extension/`.
+
 ## AI-Powered Interactive Testing (`lonkero ai`)
 
 Lonkero v3.7 introduces an AI agent that drives the scanner through natural language conversation. Instead of running all 94+ modules at once, the AI works like a skilled pentester: recon first, identify interesting targets, then surgically test specific endpoints with specific scanners.

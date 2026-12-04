@@ -20,6 +20,7 @@
 //!   GET    /api/scans/:id/report?format=  json|html|markdown|sarif|csv|junit|pdf|xlsx
 //!                                         (&triage=exclude drops false-positive / fixed)
 //!   GET    /api/diff?base=ID&target=ID    new / resolved / unchanged findings
+//!   POST   /api/monitor                   passive page analysis {url, cookie?, headers?}
 //!   GET    /api/triage                    triage state per finding fingerprint
 //!   PUT    /api/triage/:fingerprint       {status, note}
 //!   GET    /api/presets                   saved scan presets (secrets masked)
@@ -703,6 +704,23 @@ async fn handle_conn(state: Arc<AppState>, mut stream: TcpStream) {
                 .map(|s| s.iter().rev().map(|r| r.snapshot()).collect())
                 .unwrap_or_default();
             send_json(&mut stream, 200, &json!({ "scans": list })).await;
+        }
+        ("POST", ["api", "monitor"]) => {
+            let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
+            let url = body.get("url").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+            if url.is_empty() {
+                send_json(&mut stream, 400, &json!({"error": "url required"})).await;
+            } else if body.get("confirmAuthorized").and_then(|v| v.as_bool()) != Some(true) {
+                send_json(&mut stream, 400, &json!({"error": "confirm that you are authorised to test this target"})).await;
+            } else {
+                let cookie = body.get("cookie").and_then(|v| v.as_str()).map(|s| s.to_string());
+                let hdrs: Vec<(String, String)> = body.get("headers").and_then(|v| v.as_str()).unwrap_or("")
+                    .lines().filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_string(), v.trim().to_string())).collect();
+                match lonkero_scanner::monitor::analyze(&url, cookie.as_deref(), &hdrs).await {
+                    Ok(v) => send_json(&mut stream, 200, &v).await,
+                    Err(e) => send_json(&mut stream, 502, &json!({"error": e})).await,
+                }
+            }
         }
         ("POST", ["api", "scans"]) => match create_scan(&state, &req.body) {
             Ok(v) => send_json(&mut stream, 202, &v).await,
