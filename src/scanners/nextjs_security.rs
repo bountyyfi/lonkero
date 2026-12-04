@@ -113,43 +113,6 @@ impl NextJsSecurityScanner {
                 description: "Information disclosure through error messages exposing internal paths".to_string(),
                 check_type: CVECheckType::DataExposure,
             },
-            // ---- 2026 advisories (July 2026 security release and later) ----
-            // Sourced from third-party write-ups; conditions below must hold for real exposure.
-            NextJsCVE {
-                cve_id: "CVE-2026-64649".to_string(),
-                affected_versions: "<15.5.21 (15.x), <16.2.11 (16.x); custom servers only".to_string(),
-                severity: Severity::High,
-                description: "SSRF in Server Actions on custom servers: Host-associated headers are not validated, so a Server Action that redirects/forwards can be made to call an attacker host. Managed hosting and `next start`/standalone output (>=14.2) pin the host and are not affected.".to_string(),
-                check_type: CVECheckType::SSRF,
-            },
-            NextJsCVE {
-                cve_id: "CVE-2026-64642".to_string(),
-                affected_versions: "<16.2.11 (16.x); App Router + Turbopack + single i18n locale".to_string(),
-                severity: Severity::High,
-                description: "Middleware/proxy bypass when the app is built with Turbopack and config.i18n.locales has a single entry; auth checks done only in middleware are skipped.".to_string(),
-                check_type: CVECheckType::MiddlewareBypass,
-            },
-            NextJsCVE {
-                cve_id: "CVE-2026-64641".to_string(),
-                affected_versions: "<15.5.21 (15.x), <16.2.11 (16.x)".to_string(),
-                severity: Severity::High,
-                description: "Denial of service in App Router Server Actions.".to_string(),
-                check_type: CVECheckType::DoS,
-            },
-            NextJsCVE {
-                cve_id: "CVE-2026-64643".to_string(),
-                affected_versions: "<15.5.21 (15.x), <16.2.11 (16.x)".to_string(),
-                severity: Severity::Medium,
-                description: "Server Action and cache endpoint IDs exposed to unauthenticated users.".to_string(),
-                check_type: CVECheckType::DataExposure,
-            },
-            NextJsCVE {
-                cve_id: "CVE-2026-94545".to_string(),
-                affected_versions: "<16.3.6 (16.x); reported by a single roundup, unconfirmed".to_string(),
-                severity: Severity::Critical,
-                description: "Remote code execution reported fixed in 16.3.6. Only a secondary roundup was found; confirm against the official Next.js advisory before acting.".to_string(),
-                check_type: CVECheckType::ServerAction,
-            },
         ]
     }
 
@@ -322,6 +285,16 @@ impl NextJsSecurityScanner {
                 || resp.headers.contains_key("x-nextjs-matched-path")
             {
                 is_nextjs = true;
+            }
+        }
+
+        // The loose text match above can hit unrelated numbers in page copy; the client bundle
+        // (`window.next.version`) is authoritative, so prefer it. 2026 advisories are matched in
+        // framework_cves_2026 using the same source.
+        if is_nextjs {
+            let fw = crate::scanners::framework_cves_2026::FrameworkCves2026Scanner::new(Arc::clone(&self.http_client));
+            if let Some(v) = fw.nextjs_version(url).await {
+                version = Some(v);
             }
         }
 
@@ -1381,12 +1354,6 @@ impl NextJsSecurityScanner {
                         || (major == 15 && minor < 1)
                         || (major == 15 && minor == 1 && patch < 2)
                 }
-                "CVE-2026-64649" | "CVE-2026-64641" | "CVE-2026-64643" => {
-                    (major == 15 && (minor < 5 || (minor == 5 && patch < 21)))
-                        || (major == 16 && (minor < 2 || (minor == 2 && patch < 11)))
-                }
-                "CVE-2026-64642" => major == 16 && (minor < 2 || (minor == 2 && patch < 11)),
-                "CVE-2026-94545" => major == 16 && (minor < 3 || (minor == 3 && patch < 6)),
                 _ => false,
             };
 
@@ -1405,8 +1372,7 @@ impl NextJsSecurityScanner {
                         }
                     ),
                     severity: cve.severity.clone(),
-                    // 2026 entries depend on deployment conditions (custom server, Turbopack, ...)
-                    confidence: if cve.cve_id.starts_with("CVE-2026") { Confidence::Medium } else { Confidence::High },
+                    confidence: Confidence::High,
                     category: "Known Vulnerability".to_string(),
                     url: url.to_string(),
                     parameter: Some(format!("Next.js {}", version)),

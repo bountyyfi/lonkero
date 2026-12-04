@@ -4786,11 +4786,12 @@ async fn execute_standalone_scan(
     // 2026 framework advisories: WordPress / Drupal / Rails (non-destructive version + exposure checks)
     if (scan_token.is_module_authorized(module_ids::cms_security::WORDPRESS_SCANNER)
         || scan_token.is_module_authorized(module_ids::cms_security::DRUPAL_SCANNER)
-        || scan_token.is_module_authorized(module_ids::cms_security::RAILS_SCANNER))
+        || scan_token.is_module_authorized(module_ids::cms_security::RAILS_SCANNER)
+        || scan_token.is_module_authorized(module_ids::cms_security::NEXTJS_SCANNER))
         && (scan_config.only_modules.is_empty()
-            || scan_config.should_run_any_module(&["framework_cves_2026", "wordpress_scanner", "drupal_scanner", "rails_scanner"]))
+            || scan_config.should_run_any_module(&["framework_cves_2026", "wordpress_scanner", "drupal_scanner", "rails_scanner", "nextjs_scanner"]))
     {
-        info!("  - Testing 2026 framework advisories (WordPress/Drupal/Rails)");
+        info!("  - Testing 2026 framework advisories (Next.js/WordPress/Drupal/Rails/Tomcat/Spring/FastAPI/Laravel)");
         let fw = lonkero_scanner::scanners::framework_cves_2026::FrameworkCves2026Scanner::new(
             Arc::clone(&engine.http_client),
         );
