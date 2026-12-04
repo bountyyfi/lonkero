@@ -16,6 +16,8 @@
  *
  * (c) 2025-2026 Bountyy Oy
  */
+mod server;
+
 use anyhow::Result;
 use clap::{Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
@@ -75,6 +77,16 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Start the web UI: launch and watch scans in real time from your browser
+    Serve {
+        /// Address to bind (default: loopback only)
+        #[arg(long, default_value = "127.0.0.1:8787")]
+        bind: String,
+
+        /// Access token for the UI/API (random if not given)
+        #[arg(long, env = "LONKERO_UI_TOKEN")]
+        ui_token: Option<String>,
+    },
     /// Scan a target for vulnerabilities
     Scan {
         /// Target URL(s) to scan
@@ -473,7 +485,10 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
 
     // Initialize logging
-    let log_level = if cli.debug {
+    let is_serve = matches!(cli.command, Commands::Serve { .. });
+    let log_level = if is_serve {
+        Level::INFO
+    } else if cli.debug {
         Level::DEBUG
     } else if cli.verbose {
         Level::INFO
@@ -484,28 +499,29 @@ fn main() -> Result<()> {
     };
 
     // Use EnvFilter to suppress noisy warnings from html5ever (foster parenting spam)
-    // The "foster parenting not implemented" warnings come from html5ever via the `log` crate.
-    // These go through tracing-log and then get filtered by the EnvFilter.
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
     use tracing_subscriber::EnvFilter;
 
-    // CRITICAL: Use LevelFilter with specific target filters
-    // The =off directive completely silences a target
     let filter = EnvFilter::new(format!(
         "{},html5ever=off,html5ever::tree_builder=off,selectors=off,scraper=off,markup5ever=off,headless_chrome=warn",
         log_level
     ));
 
-    // Initialize tracing-log bridge with a max log level filter
-    // This is the key - filter at the log crate level to prevent html5ever spam
-    // html5ever emits at WARN level, so setting builder to Error blocks them
+    // Filter at the log crate level to prevent html5ever spam
     let _ = tracing_log::LogTracer::builder()
         .with_max_level(tracing_log::log::LevelFilter::Error)
         .init();
 
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_target(false)
-        .with_thread_ids(false)
+    // The UiLogLayer forwards log lines to the web UI's live stream (no-op outside `serve`)
+    let _ = tracing_subscriber::registry()
+        .with(filter)
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_target(false)
+                .with_thread_ids(false),
+        )
+        .with(lonkero_scanner::events::UiLogLayer)
         .try_init();
 
     // Create async runtime
@@ -634,8 +650,12 @@ async fn async_main(cli: Cli) -> Result<()> {
                 audit_log,
                 cli.license_key.clone(),
                 no_ml,
+                None,
             )
             .await
+        }
+        Commands::Serve { bind, ui_token } => {
+            server::run_server(bind, ui_token, cli.license_key.clone()).await
         }
         Commands::List { verbose, category } => list_scanners(verbose, category),
         Commands::Validate { targets } => validate_targets(targets).await,
@@ -1295,9 +1315,16 @@ async fn run_scan(
     browser_assist_audit_log: Option<PathBuf>,
     license_key: Option<String>,
     no_ml: bool,
+    reporter: Option<lonkero_scanner::events::ScanReporter>,
 ) -> Result<()> {
     // Check if killswitch is active
     if license_status.killswitch_active {
+        if reporter.is_some() {
+            return Err(anyhow::anyhow!(
+                "Scanner disabled: {}",
+                license_status.killswitch_reason.as_deref().unwrap_or("no reason given")
+            ));
+        }
         error!("========================================================");
         error!("SCANNER DISABLED");
         error!("========================================================");
@@ -1319,6 +1346,13 @@ async fn run_scan(
     // Check target count against license
     if let Some(max_targets) = license_status.max_targets {
         if targets.len() as u32 > max_targets {
+            if reporter.is_some() {
+                return Err(anyhow::anyhow!(
+                    "License allows {} target(s), but {} specified",
+                    max_targets,
+                    targets.len()
+                ));
+            }
             error!("========================================================");
             error!("LICENSE LIMIT EXCEEDED");
             error!("========================================================");
@@ -1933,6 +1967,12 @@ async fn run_scan(
         }
     }
 
+    // Web UI mode: hand the results to the reporter instead of printing / exiting
+    if let Some(r) = &reporter {
+        r.set_results(all_results);
+        return Ok(());
+    }
+
     // Print final summary
     println!();
     println!("{}", "=".repeat(60));
@@ -2292,7 +2332,7 @@ async fn execute_standalone_scan(
         config.pool_max_idle_per_host,
     )?);
 
-    let mut all_vulnerabilities: Vec<Vulnerability> = Vec::new();
+    let mut all_vulnerabilities = lonkero_scanner::events::VulnCollector::new();
     let mut total_tests: u64 = 0;
 
     // ==========================================================================
@@ -5140,7 +5180,7 @@ async fn execute_standalone_scan(
     // This reduces "XSS in 'u' param" from N entries to 1 per endpoint.
     let original_count = all_vulnerabilities.len();
     let deduplicator = VulnerabilityDeduplicator::new();
-    let all_vulnerabilities = deduplicator.deduplicate_aggressive(all_vulnerabilities);
+    let all_vulnerabilities = deduplicator.deduplicate_aggressive(all_vulnerabilities.into_inner());
     let deduped_count = all_vulnerabilities.len();
 
     if original_count != deduped_count {

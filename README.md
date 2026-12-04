@@ -234,6 +234,24 @@ https://attacker.example.com/api in all generated code.)
 
 ---
 
+## Web UI (`lonkero serve`)
+
+Watch scans in real time from your browser:
+
+```bash
+lonkero serve                       # binds 127.0.0.1:8787, prints a URL with an access token
+lonkero serve --bind 127.0.0.1:9000 --ui-token <secret>
+```
+
+Open the printed URL. From the UI you can start scans (all `scan` options: mode, crawl, auth, headers,
+`--only`/`--skip` modules, rate limits), and watch phases, checks, findings and the live log stream in
+as they happen (Server-Sent Events with replay). You can cancel a running scan, browse scan history
+(`~/.lonkero/ui-scans/`) and download reports (JSON, HTML, Markdown, SARIF, CSV, JUnit, PDF, XLSX).
+
+Notes: scans run one at a time (extra scans are queued); the UI is bound to loopback by default and every
+API call needs the token, so do not expose it without a TLS reverse proxy or SSH tunnel. Licensing and scan
+authorization work exactly as in the CLI and happen once at server start.
+
 ## AI-Powered Interactive Testing (`lonkero ai`)
 
 Lonkero v3.7 introduces an AI agent that drives the scanner through natural language conversation. Instead of running all 94+ modules at once, the AI works like a skilled pentester: recon first, identify interesting targets, then surgically test specific endpoints with specific scanners.

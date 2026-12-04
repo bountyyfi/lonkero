@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lonkero – Live Scanner</title>
+<style>
+  :root{
+    --bg:#0e1116; --panel:#161b22; --panel2:#1c232c; --line:#2a323d; --txt:#e6edf3; --mut:#8b98a5;
+    --accent:#4da3ff; --crit:#ff4d6d; --high:#ff8a3d; --med:#f5c542; --low:#4da3ff; --info:#8b98a5; --ok:#3fb950;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;height:100vh;display:flex;flex-direction:column}
+  header{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+  header h1{font-size:16px;margin:0;letter-spacing:.5px}
+  header .sp{flex:1}
+  .pill{padding:2px 8px;border-radius:999px;font-size:12px;border:1px solid var(--line);color:var(--mut)}
+  .pill.ok{color:var(--ok);border-color:var(--ok)}
+  .pill.bad{color:var(--crit);border-color:var(--crit)}
+  main{flex:1;display:grid;grid-template-columns:340px 1fr;min-height:0}
+  aside{border-right:1px solid var(--line);background:var(--panel);overflow:auto;padding:12px}
+  section.view{overflow:auto;padding:16px;min-width:0}
+  h2{font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--mut);margin:16px 0 8px}
+  h2:first-child{margin-top:0}
+  label{display:block;font-size:12px;color:var(--mut);margin:8px 0 3px}
+  input,select,textarea,button{font:inherit;color:var(--txt)}
+  input[type=text],input[type=number],input[type=password],select,textarea{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+  textarea{resize:vertical;min-height:54px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .chk{display:flex;gap:6px;align-items:center;margin:6px 0;color:var(--txt);font-size:13px}
+  button{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer}
+  button:hover{border-color:var(--accent)}
+  button.primary{background:var(--accent);color:#04121f;border-color:var(--accent);font-weight:600;width:100%;padding:9px;margin-top:10px}
+  button.danger{border-color:var(--crit);color:var(--crit)}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  details{border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin-top:10px}
+  summary{cursor:pointer;color:var(--mut);font-size:12px}
+  .scan-item{padding:8px 10px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;cursor:pointer;background:var(--panel2)}
+  .scan-item.sel{border-color:var(--accent)}
+  .scan-item .t{font-size:13px;word-break:break-all}
+  .scan-item .m{display:flex;gap:8px;align-items:center;font-size:11px;color:var(--mut);margin-top:3px}
+  .st{padding:1px 7px;border-radius:999px;font-size:11px;border:1px solid var(--line)}
+  .st.running{color:var(--accent);border-color:var(--accent)}
+  .st.completed{color:var(--ok);border-color:var(--ok)}
+  .st.failed{color:var(--crit);border-color:var(--crit)}
+  .st.cancelled{color:var(--med);border-color:var(--med)}
+  .st.queued{color:var(--mut)}
+  .empty{color:var(--mut);text-align:center;margin-top:20vh}
+  .head{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
+  .head .title{flex:1;min-width:240px}
+  .head .title .u{font-size:17px;font-weight:600;word-break:break-all}
+  .head .title .s{color:var(--mut);font-size:12px;margin-top:2px}
+  .bar{height:10px;background:var(--panel2);border-radius:999px;overflow:hidden;margin:14px 0 4px;border:1px solid var(--line)}
+  .bar>div{height:100%;background:linear-gradient(90deg,#2b7fd6,var(--accent));width:0;transition:width .4s}
+  .bar.done>div{background:var(--ok)}
+  .barinfo{display:flex;justify-content:space-between;color:var(--mut);font-size:12px}
+  .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:14px 0}
+  .tile{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+  .tile .n{font-size:22px;font-weight:700}
+  .tile .l{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px}
+  .tile.critical .n{color:var(--crit)} .tile.high .n{color:var(--high)} .tile.medium .n{color:var(--med)} .tile.low .n{color:var(--low)} .tile.info .n{color:var(--info)}
+  .phases{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0 12px}
+  .ph{font-size:11px;padding:3px 8px;border-radius:6px;background:var(--panel2);border:1px solid var(--line);color:var(--mut)}
+  .ph.cur{border-color:var(--accent);color:var(--accent)}
+  .ph.done{color:var(--ok);border-color:#235a2e}
+  .tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-top:8px}
+  .tab{padding:7px 14px;cursor:pointer;color:var(--mut);border-bottom:2px solid transparent}
+  .tab.on{color:var(--txt);border-color:var(--accent)}
+  .tab .c{background:var(--panel2);border-radius:999px;padding:0 7px;font-size:11px;margin-left:4px}
+  .tools{display:flex;gap:8px;align-items:center;margin:10px 0;flex-wrap:wrap}
+  .tools input[type=text]{max-width:260px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--mut);padding:6px 8px;border-bottom:1px solid var(--line)}
+  td{padding:7px 8px;border-bottom:1px solid #20262e;vertical-align:top;word-break:break-word}
+  tr.f{cursor:pointer} tr.f:hover{background:var(--panel)}
+  tr.new{animation:flash 1.6s ease-out}
+  @keyframes flash{from{background:#25324a}to{background:transparent}}
+  .sev{display:inline-block;padding:1px 8px;border-radius:4px;font-size:11px;font-weight:700;color:#0b0f14}
+  .sev.CRITICAL{background:var(--crit)} .sev.HIGH{background:var(--high)} .sev.MEDIUM{background:var(--med)} .sev.LOW{background:var(--low)} .sev.INFO{background:var(--info)}
+  #log{background:#0a0d11;border:1px solid var(--line);border-radius:8px;padding:8px;height:52vh;overflow:auto;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-all}
+  #log .warn{color:var(--med)} #log .error{color:var(--crit)} #log .debug{color:var(--mut)} #log .mod{color:var(--accent)} #log .ph{color:var(--ok);font-weight:700;background:none;border:none;padding:0}
+  .ts{color:#56606b;margin-right:6px}
+  .modules{display:flex;flex-direction:column;gap:2px;max-height:52vh;overflow:auto}
+  .modules div{padding:3px 8px;border-radius:4px;background:var(--panel);font-size:12px}
+  .modules div.cur{background:#17304d;color:var(--accent)}
+  .drawer{position:fixed;top:0;right:0;bottom:0;width:min(560px,100%);background:var(--panel);border-left:1px solid var(--line);padding:18px;overflow:auto;transform:translateX(100%);transition:transform .2s;z-index:10}
+  .drawer.open{transform:none}
+  .drawer h3{margin:4px 0 10px;font-size:16px}
+  .drawer .k{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px;margin-top:12px}
+  .drawer pre{background:#0a0d11;border:1px solid var(--line);border-radius:6px;padding:8px;white-space:pre-wrap;word-break:break-all;font-size:12px;margin:4px 0}
+  .menu{position:relative;display:inline-block}
+  .menu .dd{display:none;position:absolute;right:0;top:100%;background:var(--panel2);border:1px solid var(--line);border-radius:6px;z-index:5;min-width:120px}
+  .menu:hover .dd,.menu:focus-within .dd{display:block}
+  .menu .dd a{display:block;padding:6px 12px;color:var(--txt);text-decoration:none}
+  .menu .dd a:hover{background:var(--panel)}
+  .err{background:#3a1620;border:1px solid var(--crit);color:#ffb3c0;padding:8px 12px;border-radius:8px;margin:10px 0}
+  @media(max-width:900px){main{grid-template-columns:1fr}aside{max-height:48vh;border-right:0;border-bottom:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>◆ LONKERO <span style="color:var(--mut);font-weight:400">live scanner</span></h1>
+  <span class="sp"></span>
+  <span id="conn" class="pill">connecting…</span>
+</header>
+<main>
+  <aside>
+    <h2>New scan</h2>
+    <form id="form" autocomplete="off">
+      <label>Target URL(s) – one per line</label>
+      <textarea id="targets" placeholder="https://example.com"></textarea>
+      <div class="row">
+        <div><label>Mode</label>
+          <select id="mode">
+            <option value="intelligent">Intelligent</option>
+            <option value="fast">Fast</option>
+            <option value="normal">Normal</option>
+            <option value="thorough">Thorough</option>
+            <option value="insane">Insane</option>
+          </select></div>
+        <div><label>Crawl depth</label><input type="number" id="maxDepth" value="3" min="1" max="10"></div>
+      </div>
+      <div class="row">
+        <div><label>Concurrency</label><input type="number" id="concurrency" value="50" min="1"></div>
+        <div><label>Timeout (s)</label><input type="number" id="timeout" value="30" min="1"></div>
+      </div>
+      <div class="chk"><input type="checkbox" id="crawl" checked><label for="crawl" style="margin:0;color:var(--txt)">Crawl site</label>
+        <input type="checkbox" id="subdomains" style="margin-left:12px"><label for="subdomains" style="margin:0;color:var(--txt)">Subdomains</label></div>
+
+      <details><summary>Authentication</summary>
+        <label>Cookie</label><input type="text" id="cookie">
+        <label>Bearer token</label><input type="password" id="token">
+        <label>HTTP Basic (user:pass)</label><input type="password" id="basicAuth">
+        <div class="row"><div><label>Login username</label><input type="text" id="authUsername"></div>
+        <div><label>Login password</label><input type="password" id="authPassword"></div></div>
+        <label>Login URL</label><input type="text" id="authLoginUrl">
+      </details>
+
+      <details><summary>Advanced</summary>
+        <label>Extra headers (one "Name: value" per line)</label><textarea id="headers"></textarea>
+        <label>User-Agent</label><input type="text" id="userAgent">
+        <label>Only modules (comma separated)</label><input type="text" id="only" list="modlist">
+        <label>Skip modules (comma separated)</label><input type="text" id="skip" list="modlist">
+        <datalist id="modlist"></datalist>
+        <div class="row"><div><label>Rate limit (req/s)</label><input type="number" id="rateLimit" value="100" min="1"></div>
+        <div class="chk" style="margin-top:26px"><input type="checkbox" id="noRateLimit"><label for="noRateLimit" style="margin:0;color:var(--txt)">No limit</label></div></div>
+        <div class="chk"><input type="checkbox" id="noMl"><label for="noMl" style="margin:0;color:var(--txt)">Disable ML scoring</label></div>
+      </details>
+
+      <div class="chk" style="margin-top:12px;align-items:flex-start"><input type="checkbox" id="confirm" style="margin-top:3px">
+        <label for="confirm" style="margin:0;color:var(--txt)">I am authorised to test these targets.</label></div>
+      <div id="formerr" class="err" style="display:none"></div>
+      <button class="primary" id="start" type="submit">Start scan</button>
+    </form>
+
+    <h2>Scans</h2>
+    <div id="list"></div>
+  </aside>
+
+  <section class="view" id="view">
+    <div class="empty">Start a scan or pick one from the list.</div>
+  </section>
+</main>
+
+<div class="drawer" id="drawer"></div>
+
+<script>
+(function(){
+'use strict';
+const qs = new URLSearchParams(location.search);
+let TOKEN = qs.get('token') || localStorage.getItem('lonkero_token') || '';
+if (qs.get('token')) { localStorage.setItem('lonkero_token', TOKEN); history.replaceState(null,'',location.pathname); }
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const SEVS = ['critical','high','medium','low','info'];
+const PHASES = [
+  [0,'Recon'],[0.5,'JS mining'],[1,'Injection'],[2,'Config'],[3,'Auth'],[4,'API'],[5,'Advanced'],[6,'Protocol'],[7,'Logic'],[8,'Cloud']
+];
+
+async function api(path, opts){
+  opts = opts || {};
+  opts.headers = Object.assign({'Authorization':'Bearer '+TOKEN}, opts.headers||{});
+  const r = await fetch(path, opts);
+  if (r.status === 401) { setConn(false,'invalid token'); throw new Error('unauthorized'); }
+  const j = await r.json().catch(()=>({}));
+  if (!r.ok) throw new Error(j.error || ('HTTP '+r.status));
+  return j;
+}
+function setConn(ok, txt){ const c=$('conn'); c.textContent = txt || (ok?'connected':'offline'); c.className = 'pill '+(ok?'ok':'bad'); }
+
+// ---------------- state ----------------
+let scans = [];           // snapshots
+let sel = null;           // selected scan id
+let cur = null;           // detail model for selected scan
+let es = null;            // EventSource
+let tab = 'findings';
+let sevFilter = new Set(SEVS);
+let search = '';
+let autoscroll = true;
+let renderQueued = false;
+
+function newModel(snap){
+  return { snap, findings: [], logs: [], modules: [], phases: {}, curPhase: null, lastSeq: 0, sse: false };
+}
+
+// ---------------- scan list ----------------
+async function refreshList(){
+  try{
+    const j = await api('/api/scans');
+    scans = j.scans || [];
+    setConn(true);
+    renderList();
+    if (cur){ const s = scans.find(x=>x.scanId===cur.snap.scanId); if (s && !cur.sse) { cur.snap = s; queueRender(); } }
+  }catch(e){ if(String(e.message)!=='unauthorized') setConn(false); }
+}
+function renderList(){
+  const el = $('list');
+  if (!scans.length){ el.innerHTML = '<div style="color:var(--mut);font-size:12px">No scans yet.</div>'; return; }
+  el.innerHTML = scans.map(s => {
+    const c = s.counts || {};
+    const sevs = SEVS.filter(k=>c[k]).map(k=>c[k]+' '+k[0].toUpperCase()).join(' · ');
+    return '<div class="scan-item'+(s.scanId===sel?' sel':'')+'" data-id="'+esc(s.scanId)+'">'+
+      '<div class="t">'+esc((s.targets||[])[0]||'')+((s.targets||[]).length>1?' +'+((s.targets||[]).length-1):'')+'</div>'+
+      '<div class="m"><span class="st '+esc(s.status)+'">'+esc(s.status)+'</span><span>'+esc(sevs||s.findingsCount+' findings')+'</span></div></div>';
+  }).join('');
+  el.querySelectorAll('.scan-item').forEach(n => n.onclick = () => select(n.dataset.id));
+}
+
+// ---------------- selection + streaming ----------------
+async function select(id){
+  if (es){ es.close(); es = null; }
+  sel = id;
+  renderList();
+  let snap;
+  try { snap = await api('/api/scans/'+encodeURIComponent(id)); } catch(e){ return; }
+  cur = newModel(snap);
+  const finished = ['completed','failed','cancelled'].includes(snap.status);
+  if (snap.lastSeq > 0) { cur.findings = []; cur.snap.counts = {}; }   // rebuilt by replaying events
+  else { cur.findings = snap.findings || []; }
+  tab = 'findings';
+  renderView();
+  if (!finished || snap.lastSeq > 0) openStream(id);
+}
+function openStream(id){
+  // replay all events from the start so the log/module/phase history is complete
+  es = new EventSource('/api/scans/'+encodeURIComponent(id)+'/events?after=0&token='+encodeURIComponent(TOKEN));
+  es.addEventListener('scan', m => {
+    let ev; try{ ev = JSON.parse(m.data); }catch(_){ return; }
+    if (!cur || cur.snap.scanId !== id) return;
+    handleEvent(ev);
+  });
+  es.onopen = () => { setConn(true); if(cur) cur.sse = true; };
+  es.onerror = () => { if (cur && ['completed','failed','cancelled'].includes(cur.snap.status)) { es.close(); } else setConn(false,'reconnecting…'); };
+}
+function handleEvent(ev){
+  const d = ev.data || {};
+  cur.lastSeq = ev.seq;
+  switch(ev.kind){
+    case 'status': cur.snap.status = d.status; break;
+    case 'scan_started': Object.assign(cur.snap, d); break;
+    case 'log': cur.logs.push({ts:ev.ts, level:d.level, msg:d.msg, kind:'log'}); if(cur.logs.length>5000) cur.logs.splice(0,500); break;
+    case 'phase':
+      cur.curPhase = d.number; cur.phases[d.number] = d.name; cur.snap.progress = Math.max(cur.snap.progress||0, d.progress);
+      cur.snap.phase = 'Phase '+d.number+': '+d.name; break;
+    case 'module': cur.modules.push({ts:ev.ts,label:d.label}); cur.snap.currentModule = d.label; cur.snap.modulesDone = cur.modules.length; break;
+    case 'finding': addFinding(d, true); break;
+    case 'results': cur.findings = d.findings || []; cur.snap.counts = d.counts || {}; cur.snap.testsRun = d.testsRun; break;
+    case 'metrics': cur.snap.modulesDone = d.modulesDone; if (d.progress>(cur.snap.progress||0)) cur.snap.progress = d.progress; break;
+    case 'scan_finished': Object.assign(cur.snap, d); if (es) es.close(); refreshList(); break;
+  }
+  queueRender();
+}
+function addFinding(f, isNew){
+  f.__new = !!isNew;
+  cur.findings.push(f);
+  const k = String(f.severity||'').toLowerCase();
+  cur.snap.counts = cur.snap.counts || {};
+  cur.snap.counts[k] = (cur.snap.counts[k]||0)+1;
+  cur.snap.findingsCount = cur.findings.length;
+}
+function queueRender(){
+  if (renderQueued) return; renderQueued = true;
+  requestAnimationFrame(() => { renderQueued = false; renderView(true); });
+}
+
+// ---------------- detail view ----------------
+function fmtDur(ms){ if(ms<0) ms=0; const s=Math.floor(ms/1000); const m=Math.floor(s/60); const h=Math.floor(m/60);
+  return (h?h+'h ':'')+(m%60?(m%60)+'m ':'')+(s%60)+'s'; }
+function elapsed(s){
+  if (!s.startedAt) return '';
+  const end = s.finishedAt ? Date.parse(s.finishedAt) : Date.now();
+  return fmtDur(end - Date.parse(s.startedAt));
+}
+function setHtml(el, html){ if (el.__h === html) return false; el.__h = html; el.innerHTML = html; return true; }
+function renderView(light){
+  if (!cur){ return; }
+  const s = cur.snap, c = s.counts || {};
+  const running = s.status==='running' || s.status==='queued';
+  const pct = Math.round(s.progress||0);
+  const view = $('view');
+  // Full build once, then patch parts to keep scroll positions
+  if (!light || !$('hdr')) {
+    view.innerHTML =
+      '<div class="head" id="hdr"></div>'+
+      '<div class="bar" id="bar"><div></div></div><div class="barinfo"><span id="bi1"></span><span id="bi2"></span></div>'+
+      '<div class="phases" id="phases"></div>'+
+      '<div class="tiles" id="tiles"></div>'+
+      '<div id="errbox"></div>'+
+      '<div class="tabs" id="tabs"></div><div id="tabbody"></div>';
+  }
+  const rep = ['json','html','markdown','sarif','csv','junit','pdf','xlsx'].map(f =>
+      '<a href="/api/scans/'+encodeURIComponent(s.scanId)+'/report?format='+f+'&token='+encodeURIComponent(TOKEN)+'" download>'+f.toUpperCase()+'</a>').join('');
+  const hdrChanged = setHtml($('hdr'),
+    '<div class="title"><div class="u">'+esc((s.targets||[]).join(', '))+'</div>'+
+    '<div class="s"><span class="st '+esc(s.status)+'">'+esc(s.status)+'</span> · mode '+esc((s.config||{}).mode||'')+' · elapsed <span id="el"></span>'+
+    ((s.config||{}).authenticated?' · authenticated':'')+'</div></div>'+
+    (running?'<button class="danger" id="cancel">Cancel scan</button>':'')+
+    (s.status!=='queued'&&(cur.findings.length||s.status==='completed')?'<div class="menu"><button>Download report ▾</button><div class="dd">'+rep+'</div></div>':''));
+  $('el').textContent = elapsed(s);
+  const cb = $('cancel'); if (cb && hdrChanged) cb.onclick = async () => { cb.disabled = true; try{ await api('/api/scans/'+encodeURIComponent(s.scanId)+'/cancel',{method:'POST'}); }catch(e){} };
+
+  $('bar').className = 'bar'+(s.status==='completed'?' done':'');
+  $('bar').firstChild.style.width = (s.status==='completed'?100:pct)+'%';
+  $('bi1').textContent = s.status==='queued' ? 'Waiting for the running scan to finish…' : (s.currentModule ? 'Now: '+s.currentModule : (s.phase||''));
+  $('bi2').textContent = pct+'% · '+(s.modulesDone||0)+' checks started'+(s.testsRun?' · '+s.testsRun+' tests':'');
+
+  setHtml($('phases'), PHASES.map(p => {
+    let cls = 'ph';
+    if (cur.curPhase !== null) { if (p[0] === cur.curPhase) cls += ' cur'; else if (p[0] < cur.curPhase) cls += ' done'; }
+    if (s.status==='completed') cls = 'ph done';
+    return '<span class="'+cls+'">'+p[0]+' '+esc(p[1])+'</span>';
+  }).join(''));
+
+  setHtml($('tiles'), SEVS.map(k => '<div class="tile '+k+'"><div class="n">'+(c[k]||0)+'</div><div class="l">'+k+'</div></div>').join('') +
+    '<div class="tile"><div class="n">'+cur.findings.length+'</div><div class="l">total</div></div>');
+
+  $('errbox').innerHTML = s.error ? '<div class="err">'+esc(s.error)+'</div>' : '';
+
+  $('tabs').innerHTML = [['findings','Findings',cur.findings.length],['log','Live log',cur.logs.length],['modules','Checks',cur.modules.length]]
+    .map(t => '<div class="tab'+(tab===t[0]?' on':'')+'" data-t="'+t[0]+'">'+t[1]+'<span class="c">'+t[2]+'</span></div>').join('');
+  $('tabs').querySelectorAll('.tab').forEach(n => n.onclick = () => { tab = n.dataset.t; renderView(); });
+
+  renderTab(light);
+}
+function renderTab(light){
+  const body = $('tabbody');
+  if (tab === 'findings') {
+    if (!light || !$('ftable')) {
+      body.innerHTML = '<div class="tools" id="ftools">'+
+        SEVS.map(k=>'<label class="chk" style="margin:0"><input type="checkbox" data-sev="'+k+'" '+(sevFilter.has(k)?'checked':'')+'> '+k+'</label>').join('')+
+        '<input type="text" id="fsearch" placeholder="Filter by type, URL, parameter…" value="'+esc(search)+'"></div>'+
+        '<table><thead><tr><th>Severity</th><th>Type</th><th>URL</th><th>Parameter</th><th>CVSS</th></tr></thead><tbody id="ftable"></tbody></table>';
+      body.querySelectorAll('[data-sev]').forEach(i => i.onchange = () => { i.checked ? sevFilter.add(i.dataset.sev) : sevFilter.delete(i.dataset.sev); renderTab(true); });
+      $('fsearch').oninput = e => { search = e.target.value.toLowerCase(); renderTab(true); };
+    }
+    const rows = cur.findings
+      .map((f,i) => [f,i])
+      .filter(([f]) => sevFilter.has(String(f.severity||'').toLowerCase()) &&
+        (!search || (f.type+' '+f.url+' '+(f.parameter||'')+' '+f.description).toLowerCase().includes(search)))
+      .sort((a,b) => SEVS.indexOf(String(a[0].severity).toLowerCase()) - SEVS.indexOf(String(b[0].severity).toLowerCase()));
+    $('ftable').innerHTML = rows.length ? rows.map(([f,i]) =>
+      '<tr class="f'+(f.__new?' new':'')+'" data-i="'+i+'"><td><span class="sev '+esc(f.severity)+'">'+esc(f.severity)+'</span></td><td>'+esc(f.type)+'</td><td>'+esc(f.url)+'</td><td>'+esc(f.parameter||'')+'</td><td>'+esc(f.cvss)+'</td></tr>').join('')
+      : '<tr><td colspan="5" style="color:var(--mut);padding:20px">'+(cur.snap.status==='running'?'No findings yet – results appear here as soon as they are found.':'No findings.')+'</td></tr>';
+    cur.findings.forEach(f => { f.__new = false; });
+    $('ftable').querySelectorAll('tr.f').forEach(r => r.onclick = () => openDrawer(cur.findings[+r.dataset.i]));
+  } else if (tab === 'log') {
+    if (!$('log')) {
+      body.innerHTML = '<div class="tools"><label class="chk" style="margin:0"><input type="checkbox" id="as" '+(autoscroll?'checked':'')+'> auto-scroll</label></div><div id="log"></div>';
+      $('as').onchange = e => autoscroll = e.target.checked;
+    }
+    const lg = $('log');
+    const html = cur.logs.slice(-1500).map(l => {
+      let cls = l.level; if (/^Phase /.test(l.msg)) cls='ph'; else if (/^  - /.test(l.msg)) cls='mod';
+      return '<div class="'+esc(cls)+'"><span class="ts">'+esc(l.ts.substr(11,8))+'</span>'+esc(l.msg)+'</div>';
+    }).join('');
+    lg.innerHTML = html;
+    if (autoscroll) lg.scrollTop = lg.scrollHeight;
+  } else {
+    body.innerHTML = '<div class="modules" id="mods">'+cur.modules.map((m,i,a) =>
+      '<div class="'+(i===a.length-1&&cur.snap.status==='running'?'cur':'')+'"><span class="ts">'+esc(m.ts.substr(11,8))+'</span>'+esc(m.label)+'</div>').join('')+'</div>';
+    const m = $('mods'); m.scrollTop = m.scrollHeight;
+  }
+}
+
+function openDrawer(f){
+  if (!f) return;
+  const dr = $('drawer');
+  const kv = (k,v) => v ? '<div class="k">'+k+'</div><pre>'+esc(v)+'</pre>' : '';
+  dr.innerHTML = '<button id="dclose" style="float:right">Close</button><span class="sev '+esc(f.severity)+'">'+esc(f.severity)+'</span>'+
+    '<h3>'+esc(f.type)+'</h3>'+
+    kv('URL', f.url)+kv('Parameter', f.parameter)+kv('Description', f.description)+kv('Payload', f.payload)+kv('Evidence', f.evidence)+
+    kv('CWE / CVSS', (f.cwe||'')+' · CVSS '+(f.cvss||'')+' · confidence '+(f.confidence||'')+(f.verified?' · verified':''))+
+    kv('Remediation', f.remediation);
+  dr.classList.add('open');
+  $('dclose').onclick = () => dr.classList.remove('open');
+}
+document.addEventListener('keydown', e => { if (e.key==='Escape') $('drawer').classList.remove('open'); });
+
+// ---------------- form ----------------
+const csv = v => v.split(',').map(s=>s.trim()).filter(Boolean);
+const lines = v => v.split('\n').map(s=>s.trim()).filter(Boolean);
+$('form').onsubmit = async e => {
+  e.preventDefault();
+  const fe = $('formerr'); fe.style.display='none';
+  const val = id => $(id).value.trim();
+  const opt = id => val(id) || null;
+  const body = {
+    targets: lines($('targets').value),
+    mode: $('mode').value,
+    crawl: $('crawl').checked,
+    maxDepth: +$('maxDepth').value,
+    concurrency: +$('concurrency').value,
+    timeout: +$('timeout').value,
+    subdomains: $('subdomains').checked,
+    rateLimit: +$('rateLimit').value,
+    noRateLimit: $('noRateLimit').checked,
+    noMl: $('noMl').checked,
+    cookie: opt('cookie'), token: opt('token'), basicAuth: opt('basicAuth'),
+    authUsername: opt('authUsername'), authPassword: opt('authPassword'), authLoginUrl: opt('authLoginUrl'),
+    userAgent: opt('userAgent'),
+    headers: lines($('headers').value),
+    only: csv(val('only')), skip: csv(val('skip')),
+    confirmAuthorized: $('confirm').checked
+  };
+  $('start').disabled = true;
+  try{
+    const snap = await api('/api/scans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    await refreshList();
+    select(snap.scanId);
+  }catch(err){ fe.textContent = err.message; fe.style.display='block'; }
+  finally{ $('start').disabled = false; }
+};
+
+// ---------------- init ----------------
+async function init(){
+  if (!TOKEN){ setConn(false,'no token – open the URL printed by `lonkero serve`'); return; }
+  try{
+    const m = await api('/api/modules');
+    $('modlist').innerHTML = (m.modules||[]).map(x=>'<option value="'+esc(x)+'">').join('');
+  }catch(_){}
+  await refreshList();
+  setInterval(refreshList, 3000);
+  setInterval(() => { if (cur && (cur.snap.status==='running')) renderView(true); }, 1000);
+  // open the most recent running scan automatically
+  const run = scans.find(s=>s.status==='running') || scans[0];
+  if (run) select(run.scanId);
+}
+init();
+})();
+</script>
+</body>
+</html>

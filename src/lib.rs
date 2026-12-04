@@ -44,6 +44,9 @@ pub mod scanners;
 
 // Production error handling and resilience modules
 pub mod errors;
+
+// Live scan event stream (web UI)
+pub mod events;
 pub mod metrics;
 pub mod retry;
 
