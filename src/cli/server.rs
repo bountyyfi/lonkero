@@ -716,7 +716,7 @@ async fn handle_conn(state: Arc<AppState>, mut stream: TcpStream) {
                 let cookie = body.get("cookie").and_then(|v| v.as_str()).map(|s| s.to_string());
                 let hdrs: Vec<(String, String)> = body.get("headers").and_then(|v| v.as_str()).unwrap_or("")
                     .lines().filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_string(), v.trim().to_string())).collect();
-                match lonkero_scanner::monitor::analyze(&url, cookie.as_deref(), &hdrs).await {
+                match lonkero_scanner::monitor::analyze(&url, cookie.as_deref(), &hdrs, body.get("viaChrome").and_then(|v| v.as_bool()).unwrap_or(false)).await {
                     Ok(v) => send_json(&mut stream, 200, &v).await,
                     Err(e) => send_json(&mut stream, 502, &json!({"error": e})).await,
                 }

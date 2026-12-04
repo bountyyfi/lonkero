@@ -211,7 +211,7 @@
       </details>
 
       <details><summary>Browser-Assist (real browser TLS)</summary>
-        <div class="chk"><input type="checkbox" id="browserAssist"><label for="browserAssist">Route requests through the browser extension (paid licence; one at a time)</label></div>
+        <div class="chk"><input type="checkbox" id="browserAssist"><label for="browserAssist">Send requests through a real Chrome that Lonkero launches (real-browser TLS; paid licence; one at a time)</label></div>
         <label>Authorization type</label>
         <select id="browserAssistAuthType"><option value="self">Self-authorized</option><option value="bug-bounty">Bug bounty</option><option value="pentest">Pentest engagement</option><option value="internal-audit">Internal audit</option><option value="dev-testing">Dev / staging</option></select>
         <label>Scope patterns (comma separated, default: target host)</label><input type="text" id="browserAssistScope">
@@ -329,9 +329,10 @@ async function select(id){
   const finished = FINISHED.includes(snap.status);
   if (snap.lastSeq > 0) { cur.snap.counts = {}; }          // rebuilt by replaying events
   else { cur.findings = snap.findings || []; cur.modules = snap.modules || []; cur.dorks = snap.dorks || []; }
-  tab = 'findings';
+  tab = 'recon';
   diffState = {base:'', data:null, loading:false};
   renderView();
+  autoRecon((snap.targets||[])[0]);
   if (!finished || snap.lastSeq > 0) openStream(id);
 }
 function openStream(id){
@@ -452,7 +453,8 @@ function renderView(light){
 
   $('errbox').innerHTML = s.error ? '<div class="err">'+esc(s.error)+'</div>' : '';
 
-  const tabs = [['findings','Findings',cur.findings.length-oc.triaged],['checks','Checks',cur.modules.filter(Boolean).length],['log','Live log',cur.logs.length],['diff','Diff',diffState.data?diffState.data.counts.new+' new':'']];
+  const rc = recon[(s.targets||[])[0]];
+  const tabs = [['recon','Recon',rc&&rc.state==='ok'?rc.data.headers.grade:(rc&&rc.state==='loading'?'…':'')],['findings','Findings',cur.findings.length-oc.triaged],['checks','Checks',cur.modules.filter(Boolean).length],['log','Live log',cur.logs.length],['diff','Diff',diffState.data?diffState.data.counts.new+' new':'']];
   if (cur.dorks.length) tabs.push(['dorks','Dorks',cur.dorks.length]);
   setHtml($('tabs'), tabs.map(t => '<div class="tab'+(tab===t[0]?' on':'')+'" data-t="'+t[0]+'">'+t[1]+(t[2]!==''?'<span class="c">'+t[2]+'</span>':'')+'</div>').join(''));
   $('tabs').querySelectorAll('.tab').forEach(n => n.onclick = () => { tab = n.dataset.t; renderView(); });
@@ -462,7 +464,9 @@ function renderView(light){
 
 function renderTab(light){
   const body = $('tabbody');
-  if (tab === 'findings') {
+  if (tab === 'recon') {
+    renderRecon(body, recon[(cur.snap.targets||[])[0]]);
+  } else if (tab === 'findings') {
     if (!light || !$('ftable')) {
       body.innerHTML = '<div class="tools" id="ftools">'+
         SEVS.map(k=>'<label class="chk" style="margin:0"><input type="checkbox" data-sev="'+k+'" '+(sevFilter.has(k)?'checked':'')+'> '+k+'</label>').join('')+
@@ -649,11 +653,43 @@ $('form').onsubmit = async e => {
   try{
     const snap = await api('/api/scans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     await refreshList(); refreshInfo();
+    const t0 = (body.targets||[])[0];
+    if (t0) autoRecon(t0, body.cookie, (body.headers||[]).join('\n'), true);
     select(snap.scanId);
   }catch(err){ fe.textContent = err.message; fe.style.display='block'; }
   finally{ $('start').disabled = false; }
 };
 
+
+
+// ---------------- auto recon (passive analysis runs by itself when a scan is opened/started) ----------------
+const recon = {};   // url -> {state, data, err}
+async function autoRecon(url, cookie, headers, force){
+  if (!url) return;
+  if (recon[url] && !force && recon[url].state !== 'err') return;
+  recon[url] = {state:'loading'};
+  queueRender();
+  try{
+    const data = await api('/api/monitor',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({url, cookie:cookie||null, headers:headers||'', confirmAuthorized:true})});
+    recon[url] = {state:'ok', data};
+  }catch(e){ recon[url] = {state:'err', err:e.message}; }
+  queueRender();
+}
+function renderRecon(body, rc){
+  if (!rc){ body.innerHTML = '<div style="color:var(--mut)">Waiting…</div>'; return; }
+  if (rc.state==='loading'){ body.innerHTML = '<div><span class="spin"></span> Analysing the target (headers, scripts, secrets, endpoints, cookies, tech)…</div>'; return; }
+  if (rc.state==='err'){ body.innerHTML = '<div class="err">Recon failed: '+esc(rc.err)+'</div>'; return; }
+  const d = rc.data, c = d.counts||{};
+  body.innerHTML =
+    '<div class="tiles"><div class="tile"><div class="grade '+esc(d.headers.grade.replace('+','p'))+'">'+esc(d.headers.grade)+'</div><div class="l">Header grade</div></div>'+
+    ['critical','high','medium','low','info'].map(k=>'<div class="tile '+k+'"><div class="n">'+(c[k]||0)+'</div><div class="l">'+k+'</div></div>').join('')+
+    '<div class="tile"><div class="n">'+d.secrets.length+'</div><div class="l">Secrets</div></div><div class="tile"><div class="n">'+d.endpoints.length+'</div><div class="l">Endpoints</div></div></div>'+
+    '<h2>Detected technologies</h2><div class="chips">'+(d.technologies.map(t=>'<span class="chip" title="'+esc(t.evidence)+'">'+esc(t.name)+'<small>'+esc(t.category)+'</small></span>').join('')||'<span style="color:var(--mut)">none detected</span>')+'</div>'+
+    '<h2>Passive findings</h2>'+(d.findings.length?'<table>'+d.findings.slice(0,15).map(f=>'<tr><td>'+sevTag(f.severity)+'</td><td>'+esc(f.kind)+'</td><td>'+esc(f.title)+'</td><td class="mono">'+esc(f.detail)+'</td></tr>').join('')+'</table>':'<div style="color:var(--mut)">nothing found</div>')+
+    '<div style="margin-top:12px"><button class="sm" id="rcOpen">Open full Monitor view</button></div>';
+  $('rcOpen').onclick = () => { mon.url = d.url; mon.data = d; mon.tab = 'overview'; setMode('mon'); };
+}
 
 // ---------------- Monitor (passive page analysis + one-click scans) ----------------
 let uiMode = 'scan';
@@ -688,7 +724,7 @@ async function monAnalyze(){
   if (!$('mAuth').checked){ mon.err = 'Tick the authorisation box first.'; renderMon(); return; }
   mon.busy = true; mon.err = ''; renderMon();
   try{
-    mon.data = await api('/api/monitor',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url, cookie:mon.cookie||null, headers:mon.headers, confirmAuthorized:true})});
+    mon.data = await api('/api/monitor',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url, cookie:mon.cookie||null, headers:mon.headers, viaChrome:$('mChrome').checked, confirmAuthorized:true})});
   }catch(e){ mon.err = e.message; }
   mon.busy = false; renderMon();
 }
@@ -716,14 +752,15 @@ function sevTag(s){ return '<span class="sev '+esc(String(s).toUpperCase())+'">'
 function renderMon(){
   if (uiMode!=='mon') return;
   const d = mon.data;
-  const keep = {u:$('mUrl')&&$('mUrl').value, c:$('mCookie')&&$('mCookie').value, h:$('mHeaders')&&$('mHeaders').value, a:$('mAuth')&&$('mAuth').checked};
+  const keep = {u:$('mUrl')&&$('mUrl').value, c:$('mCookie')&&$('mCookie').value, h:$('mHeaders')&&$('mHeaders').value, a:$('mAuth')&&$('mAuth').checked, ch:$('mChrome')&&$('mChrome').checked};
   let h = '<div class="mon">'+
     '<div class="bar2"><span class="dot'+(mon.auto?' on':'')+'"></span><b>'+(mon.auto?'MONITORING':(mon.busy?'ANALYSING…':'IDLE'))+'</b>'+
     '<span style="color:var(--mut)">'+(d?esc(d.url)+' · HTTP '+d.status:'enter a target below')+'</span></div>'+
     '<div class="row"><div><label>Target URL</label><input type="text" id="mUrl" placeholder="https://app.example.com/dashboard"></div>'+
     '<div><label>Cookie (browser session – also used for the scans below)</label><input type="password" id="mCookie"></div></div>'+
     '<label>Extra headers (Name: value per line, e.g. Authorization: Bearer …)</label><textarea id="mHeaders" style="min-height:40px"></textarea>'+
-    '<div class="chk"><input type="checkbox" id="mAuth"><label for="mAuth">I am authorised to test this target.</label></div>'+
+    '<div class="chk"><input type="checkbox" id="mAuth"><label for="mAuth">I am authorised to test this target.</label>'+
+    '<input type="checkbox" id="mChrome" style="margin-left:14px"><label for="mChrome">Fetch through real Chrome (browser TLS + cookies)</label></div>'+
     '<div class="acts"><button class="g" id="mGo" '+(mon.busy?'disabled':'')+'>Analyse now</button>'+
     '<button class="g" id="mAuto">'+(mon.auto?'Pause monitoring':'Start monitoring (10 s)')+'</button><button id="mClear">Clear</button></div>'+
     (mon.err?'<div class="err">'+esc(mon.err)+'</div>':'');
@@ -768,7 +805,8 @@ function renderMon(){
   h += '</div>';
   $('view').innerHTML = h;
   $('mUrl').value = keep.u != null ? keep.u : mon.url; $('mCookie').value = keep.c != null ? keep.c : mon.cookie; $('mHeaders').value = keep.h != null ? keep.h : mon.headers;
-  $('mAuth').checked = !!keep.a;
+  $('mAuth').checked = keep.a != null ? !!keep.a : $('confirm').checked;
+  $('mUrl').onkeydown = e => { if (e.key==='Enter'){ e.preventDefault(); monAnalyze(); } }; $('mChrome').checked = !!keep.ch;
   $('mGo').onclick = monAnalyze; $('mAuto').onclick = monToggle; $('mClear').onclick = monClear;
   $('view').querySelectorAll('[data-act]').forEach(b => b.onclick = () => monAction(+b.dataset.act));
   $('view').querySelectorAll('[data-mt]').forEach(b => b.onclick = () => { mon.tab = b.dataset.mt; renderMon(); });

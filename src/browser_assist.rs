@@ -392,7 +392,8 @@ impl BrowserAssistClient {
             ));
         }
 
-        let inner = ParasiteClient::new(port, license_key).await?;
+        let _ = port; // legacy extension WebSocket port, no longer used
+        let inner = ParasiteClient::new_chrome(license_key).await?;
         let audit = Arc::new(AuditTrail::new(audit_path));
 
         // Log scan start

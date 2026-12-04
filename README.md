@@ -260,9 +260,11 @@ discovery, forms (CSRF), HTML comments, mixed content, source maps and open-redi
 (XSS, SQLi, Deep XSS/SQLi, CMS, Fuzz Forms, Fuzz GraphQL, JS Secrets, JWT, CORS/Redirect, WAF Bypass, Merlin) start
 the matching Rust scanner modules, passing the cookie / headers you entered ("scan with this session").
 
+Opening or starting a scan runs this analysis automatically (the **Recon** tab). Browser-Assist no longer needs the extension: Lonkero launches its own Chrome (`LONKERO_CHROME=/path` to override) and sends requests through it.
+
 Differences from the extension: Monitor fetches the page and its scripts server-side and does not execute JavaScript,
-so it does not see traffic of your own browser tabs. Browser-Assist (real-browser TLS fingerprint routing) still needs
-the extension in `browser-assist-extension/`.
+so it does not see traffic of your own browser tabs. Cookie headers are applied to Chrome's jar and forbidden headers
+(Host, Origin…) can't be set through `fetch()`.
 
 ## AI-Powered Interactive Testing (`lonkero ai`)
 

@@ -1418,7 +1418,7 @@ async fn run_scan(
         }
 
         info!("");
-        info!("Starting WebSocket server for browser extension...");
+        info!("Starting built-in Chrome (no extension needed)...");
         info!("============================================================");
     }
 
@@ -1446,61 +1446,20 @@ async fn run_scan(
             license_key.clone(),
         ).await {
             Ok(client) => {
-                info!("[Browser-Assist] WebSocket server started on port 9339");
-
-                // Try to auto-launch browser with extension
-                info!("[Browser-Assist] Attempting to auto-launch browser with extension...");
-                match lonkero_scanner::browser_assist::BrowserLauncher::new(None) {
-                    Ok(mut launcher) => {
-                        // Open the first target URL in the browser
-                        let start_url = targets.first().map(|s| s.as_str());
-                        match launcher.launch(start_url) {
-                            Ok(()) => {
-                                info!("[Browser-Assist] Browser launched automatically!");
-                                info!("[Browser-Assist] Extension path: {}", launcher.extension_path().display());
-                                _browser_launcher = Some(launcher);
-                            }
-                            Err(e) => {
-                                warn!("[Browser-Assist] Failed to launch browser: {}", e);
-                                warn!("[Browser-Assist] Please manually open Chrome and install the extension");
-                                warn!("[Browser-Assist] Extension location: browser-assist-extension/");
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        warn!("[Browser-Assist] Browser auto-launch unavailable: {}", e);
-                        warn!("[Browser-Assist] Manual setup required:");
-                        warn!("[Browser-Assist]   1. Open Chrome");
-                        warn!("[Browser-Assist]   2. Go to chrome://extensions");
-                        warn!("[Browser-Assist]   3. Enable Developer Mode");
-                        warn!("[Browser-Assist]   4. Load unpacked: browser-assist-extension/");
-                    }
-                }
-
-                info!("[Browser-Assist] Waiting for browser extension to connect...");
-
-                // Wait up to 30 seconds for browser to connect
-                let wait_start = std::time::Instant::now();
-                let timeout_secs = 30;
-                while !client.is_connected() && wait_start.elapsed().as_secs() < timeout_secs {
-                    tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
-                    if wait_start.elapsed().as_secs() % 5 == 0 && wait_start.elapsed().as_secs() > 0 {
-                        info!("[Browser-Assist] Still waiting for browser connection... ({}s)", wait_start.elapsed().as_secs());
-                    }
-                }
+                info!("[Browser-Assist] Built-in Chrome started - no browser extension required");
 
                 if client.is_connected() {
                     if let Some(browser_info) = client.browser_info().await {
                         info!("[Browser-Assist] Connected to browser!");
                         info!("[Browser-Assist] User-Agent: {}", browser_info.user_agent);
                         info!("[Browser-Assist] Platform: {}", browser_info.platform);
-                        info!("[Browser-Assist] Extension: v{}", browser_info.extension_version);
+                        info!("[Browser-Assist] Backend: {}", browser_info.extension_version);
                     }
                     Some(client)
                 } else {
-                    warn!("[Browser-Assist] No browser connected after {}s timeout", timeout_secs);
+                    warn!("[Browser-Assist] Chrome is not available");
                     warn!("[Browser-Assist] Falling back to standard HTTP client");
-                    warn!("[Browser-Assist] To use Browser-Assist mode, install the extension and connect");
+                    warn!("[Browser-Assist] Install Chrome/Chromium or set LONKERO_CHROME=/path/to/chrome");
                     None
                 }
             }

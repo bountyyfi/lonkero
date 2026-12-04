@@ -324,7 +324,16 @@ fn resolve(base: &url::Url, r: &str) -> Option<String> {
 }
 
 /// Fetch `target` and run every passive analyzer over it.
-pub async fn analyze(target: &str, cookie: Option<&str>, extra_headers: &[(String, String)]) -> Result<Value, String> {
+static CHROME: tokio::sync::OnceCell<std::sync::Arc<crate::parasite::ParasiteClient>> = tokio::sync::OnceCell::const_new();
+
+struct Fetched {
+    status: u16,
+    headers: Vec<(String, String)>,
+    body: String,
+    url: String,
+}
+
+pub async fn analyze(target: &str, cookie: Option<&str>, extra_headers: &[(String, String)], via_chrome: bool) -> Result<Value, String> {
     let base = url::Url::parse(target).map_err(|e| format!("invalid URL: {}", e))?;
     if base.scheme() != "http" && base.scheme() != "https" { return Err("only http/https URLs are supported".into()); }
     let https = base.scheme() == "https";
@@ -335,29 +344,51 @@ pub async fn analyze(target: &str, cookie: Option<&str>, extra_headers: &[(Strin
         .redirect(reqwest::redirect::Policy::limited(5))
         .user_agent("Mozilla/5.0 (X11; Linux x86_64) Lonkero-Monitor")
         .build().map_err(|e| e.to_string())?;
-    let mk = |u: &str| {
-        let mut r = client.get(u);
-        if let Some(c) = cookie.filter(|c| !c.is_empty()) { r = r.header("Cookie", c); }
-        for (k, v) in extra_headers { r = r.header(k.as_str(), v.as_str()); }
-        r
+    let chrome = if via_chrome {
+        Some(CHROME.get_or_try_init(|| crate::parasite::ParasiteClient::new_chrome(None)).await.map_err(|e| format!("Chrome: {}", e))?.clone())
+    } else { None };
+    let fetch = |u: String| {
+        let client = client.clone();
+        let chrome = chrome.clone();
+        let cookie = cookie.map(|c| c.to_string());
+        let hdrs = extra_headers.to_vec();
+        async move {
+            if let Some(ch) = chrome {
+                let mut h = std::collections::HashMap::new();
+                if let Some(c) = cookie.filter(|c| !c.is_empty()) { h.insert("Cookie".to_string(), c); }
+                for (k, v) in hdrs { h.insert(k, v); }
+                let r = ch.request(&u, "GET", Some(h), None, 20000).await.map_err(|e| e.to_string())?;
+                if let Some(e) = r.error { return Err(e); }
+                let mut headers: Vec<(String, String)> = r.headers.into_iter().collect();
+                headers.sort();
+                Ok(Fetched { status: r.status, headers, body: r.body.chars().take(MAX_BODY).collect(), url: if r.url.is_empty() { u } else { r.url } })
+            } else {
+                let mut rq = client.get(&u);
+                if let Some(c) = cookie.filter(|c| !c.is_empty()) { rq = rq.header("Cookie", c); }
+                for (k, v) in hdrs { rq = rq.header(k.as_str(), v.as_str()); }
+                let resp = rq.send().await.map_err(|e| e.to_string())?;
+                let status = resp.status().as_u16();
+                let url = resp.url().to_string();
+                let headers = resp.headers().iter().map(|(k, v)| (k.as_str().to_lowercase(), v.to_str().unwrap_or("").to_string())).collect();
+                let b = resp.bytes().await.map_err(|e| e.to_string())?;
+                Ok(Fetched { status, headers, body: String::from_utf8_lossy(&b[..b.len().min(MAX_BODY)]).to_string(), url })
+            }
+        }
     };
 
     let mut requests: Vec<Value> = Vec::new();
     let t0 = Instant::now();
-    let resp = mk(target).send().await.map_err(|e| format!("fetch failed: {}", e))?;
-    let status = resp.status().as_u16();
-    let final_url = resp.url().to_string();
+    let main = fetch(target.to_string()).await.map_err(|e| format!("fetch failed: {}", e))?;
+    let status = main.status;
+    let final_url = main.url.clone();
     let mut headers: BTreeMap<String, String> = BTreeMap::new();
     let mut set_cookies: Vec<String> = Vec::new();
-    for (k, v) in resp.headers().iter() {
-        let val = v.to_str().unwrap_or("").to_string();
-        if k.as_str() == "set-cookie" { set_cookies.push(val.clone()); }
-        headers.entry(k.as_str().to_lowercase()).and_modify(|e| { e.push_str(", "); e.push_str(&val); }).or_insert(val);
+    for (k, val) in main.headers.iter() {
+        let k = k.to_lowercase();
+        if k == "set-cookie" { set_cookies.push(val.clone()); }
+        headers.entry(k).and_modify(|e| { e.push_str(", "); e.push_str(val); }).or_insert(val.clone());
     }
-    let html = {
-        let b = resp.bytes().await.map_err(|e| e.to_string())?;
-        String::from_utf8_lossy(&b[..b.len().min(MAX_BODY)]).to_string()
-    };
+    let html = main.body;
     requests.push(json!({"method":"GET","url":final_url,"status":status,"type":"document","size":html.len(),"ms":t0.elapsed().as_millis() as u64}));
     let page = url::Url::parse(&final_url).unwrap_or(base.clone());
 
@@ -370,17 +401,16 @@ pub async fn analyze(target: &str, cookie: Option<&str>, extra_headers: &[(Strin
     let mut source_maps: Vec<Value> = Vec::new();
     for u in script_urls.iter().take(MAX_SCRIPTS) {
         let t = Instant::now();
-        match mk(u).send().await {
+        match fetch(u.clone()).await {
             Ok(r) => {
-                let st = r.status().as_u16();
-                let body = r.bytes().await.map(|b| String::from_utf8_lossy(&b[..b.len().min(MAX_BODY)]).to_string()).unwrap_or_default();
-                requests.push(json!({"method":"GET","url":u,"status":st,"type":"script","size":body.len(),"ms":t.elapsed().as_millis() as u64}));
+                let body = r.body;
+                requests.push(json!({"method":"GET","url":u,"status":r.status,"type":"script","size":body.len(),"ms":t.elapsed().as_millis() as u64}));
                 if let Some(m) = RE_SOURCEMAP.captures(&body) {
                     if !m[1].starts_with("data:") { source_maps.push(json!({"script": u, "map": resolve(&url::Url::parse(u).unwrap_or(page.clone()), &m[1]).unwrap_or(m[1].to_string())})); }
                 }
                 corpus.push((u.clone(), body));
             }
-            Err(e) => requests.push(json!({"method":"GET","url":u,"status":0,"type":"script","error":e.to_string()})),
+            Err(e) => requests.push(json!({"method":"GET","url":u,"status":0,"type":"script","error":e})),
         }
     }
 
@@ -500,6 +530,7 @@ pub async fn analyze(target: &str, cookie: Option<&str>, extra_headers: &[(Strin
         "cookies": cookies, "jwts": jwts, "secrets": secrets, "endpoints": endpoints, "cloudStorage": cloud,
         "forms": forms, "comments": comments, "sourceMaps": source_maps, "mixedContent": mixed, "redirectParams": redirects,
         "requests": requests,
-        "limits": "Server-side fetch: page and linked scripts are analysed statically; JavaScript is not executed.",
+        "via": if via_chrome { "chrome" } else { "http" },
+        "limits": if via_chrome { "Fetched through a real Chrome (browser TLS + cookie jar); scripts are analysed statically. Browsers hide Set-Cookie from fetch(), so the cookie audit is empty in this mode." } else { "Server-side fetch: page and linked scripts are analysed statically; JavaScript is not executed." },
     }))
 }

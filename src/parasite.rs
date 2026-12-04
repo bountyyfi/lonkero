@@ -192,6 +192,87 @@ impl ParasiteClient {
         Ok(client)
     }
 
+    /// Start a Chrome that Lonkero launches and drives itself (no extension needed).
+    ///
+    /// Requests are executed with `fetch()` from a tab that sits on the target's
+    /// origin, so they use Chrome's own TLS stack (JA3/JA4, HTTP/2 settings,
+    /// header order) and its cookie jar, exactly like a real browsing session.
+    pub async fn new_chrome(license_key: Option<String>) -> Result<Arc<Self>> {
+        use std::sync::Mutex as StdMutex;
+
+        let (request_tx, mut request_rx) = mpsc::channel::<ParasiteRequest>(1000);
+        let pending_requests: Arc<RwLock<HashMap<u64, oneshot::Sender<ParasiteResponse>>>> =
+            Arc::new(RwLock::new(HashMap::new()));
+        let is_connected = Arc::new(AtomicBool::new(false));
+        let browser_info = Arc::new(RwLock::new(None));
+        let stats = Arc::new(ParasiteStats::default());
+
+        let browser = tokio::task::spawn_blocking(|| -> Result<headless_chrome::Browser> {
+            let mut b = headless_chrome::LaunchOptions::default_builder();
+            b.headless(true)
+                .sandbox(false)
+                .idle_browser_timeout(Duration::from_secs(6 * 3600));
+            let chrome = std::env::var("LONKERO_CHROME")
+                .ok()
+                .map(std::path::PathBuf::from)
+                .or_else(crate::browser_assist::BrowserLauncher::find_chrome);
+            if let Some(path) = chrome {
+                b.path(Some(path));
+            }
+            let opts = b.build().map_err(|e| anyhow!("Chrome launch options: {}", e))?;
+            headless_chrome::Browser::new(opts).map_err(|e| anyhow!("Could not start Chrome: {}", e))
+        })
+        .await
+        .map_err(|e| anyhow!("Chrome launch task failed: {}", e))??;
+        let browser = Arc::new(browser);
+
+        if let Ok(v) = browser.get_version() {
+            *browser_info.write().await = Some(BrowserInfo {
+                user_agent: v.user_agent,
+                platform: std::env::consts::OS.to_string(),
+                extension_version: "built-in Chrome".to_string(),
+            });
+        }
+        is_connected.store(true, Ordering::SeqCst);
+        info!("Browser-Assist: built-in Chrome started (no extension required)");
+
+        let client = Arc::new(Self {
+            is_connected: is_connected.clone(),
+            request_counter: AtomicU64::new(1),
+            request_tx,
+            pending_requests: pending_requests.clone(),
+            browser_info,
+            stats,
+            _license_key: license_key,
+        });
+
+        // Worker: plays the role the extension used to play.
+        let tabs: Arc<StdMutex<HashMap<String, Arc<headless_chrome::Tab>>>> =
+            Arc::new(StdMutex::new(HashMap::new()));
+        let gate = Arc::new(tokio::sync::Semaphore::new(8));
+        tokio::spawn(async move {
+            while let Some(req) = request_rx.recv().await {
+                let browser = browser.clone();
+                let tabs = tabs.clone();
+                let pending = pending_requests.clone();
+                let gate = gate.clone();
+                tokio::spawn(async move {
+                    let _permit = gate.acquire_owned().await;
+                    let id = req.id;
+                    let resp = tokio::task::spawn_blocking(move || chrome_fetch(&browser, &tabs, req))
+                        .await
+                        .unwrap_or_else(|e| chrome_error(id, format!("worker panic: {}", e)));
+                    if let Some(tx) = pending.write().await.remove(&id) {
+                        let _ = tx.send(resp);
+                    }
+                });
+            }
+            // keep chrome alive until the client (and its sender) is dropped
+            is_connected.store(false, Ordering::SeqCst);
+        });
+        Ok(client)
+    }
+
     /// Check if browser extension is connected
     pub fn is_connected(&self) -> bool {
         self.is_connected.load(Ordering::SeqCst)
@@ -218,7 +299,7 @@ impl ParasiteClient {
     ) -> Result<ParasiteResponse> {
         if !self.is_connected() {
             return Err(anyhow!(
-                "Parasite Mode: No browser connected. Install the extension and open Chrome."
+                "Browser-Assist: no browser available (Chrome could not be started)."
             ));
         }
 
@@ -499,6 +580,91 @@ async fn handle_connection(
     }
 
     Ok(())
+}
+
+fn chrome_error(id: u64, msg: String) -> ParasiteResponse {
+    ParasiteResponse {
+        id, msg_type: "response".into(), status: 0, status_text: String::new(), headers: HashMap::new(),
+        body: String::new(), url: String::new(), duration: 0, error: Some(msg.clone()), message: Some(msg),
+    }
+}
+
+type TabMap = std::sync::Mutex<HashMap<String, Arc<headless_chrome::Tab>>>;
+
+fn chrome_tab_for(browser: &headless_chrome::Browser, tabs: &TabMap, origin: &str) -> Result<Arc<headless_chrome::Tab>> {
+    if let Some(t) = tabs.lock().unwrap().get(origin) {
+        return Ok(t.clone());
+    }
+    let tab = browser.new_tab().map_err(|e| anyhow!("new tab: {}", e))?;
+    // Sit on the target origin so fetch() is same-origin (no CORS limits, real cookies).
+    let _ = tab.navigate_to(&format!("{}/", origin));
+    let _ = tab.wait_until_navigated();
+    tabs.lock().unwrap().insert(origin.to_string(), tab.clone());
+    Ok(tab)
+}
+
+fn chrome_fetch(browser: &headless_chrome::Browser, tabs: &TabMap, req: ParasiteRequest) -> ParasiteResponse {
+    let id = req.id;
+    let parsed = match url::Url::parse(&req.url) {
+        Ok(u) => u,
+        Err(e) => return chrome_error(id, format!("invalid url: {}", e)),
+    };
+    let origin = parsed.origin().ascii_serialization();
+    let tab = match chrome_tab_for(browser, tabs, &origin) {
+        Ok(t) => t,
+        Err(e) => return chrome_error(id, e.to_string()),
+    };
+
+    // fetch() may not set Cookie; mirror such cookies into the tab's jar instead.
+    let mut headers = req.headers.clone().unwrap_or_default();
+    let cookie_key = headers.keys().find(|k| k.eq_ignore_ascii_case("cookie")).cloned();
+    if let Some(k) = cookie_key {
+        if let Some(c) = headers.remove(&k) {
+            for pair in c.split(';').map(|p| p.trim()).filter(|p| p.contains('=')) {
+                let js = format!("document.cookie = {} + '; path=/'", serde_json::to_string(pair).unwrap_or_default());
+                let _ = tab.evaluate(&js, false);
+            }
+        }
+    }
+
+    let method = req.method.to_uppercase();
+    let mut opts = serde_json::json!({
+        "url": req.url, "method": method, "headers": headers, "timeout": req.timeout.max(1000),
+    });
+    if let Some(b) = req.body.as_ref() {
+        if method != "GET" && method != "HEAD" { opts["body"] = serde_json::Value::String(b.clone()); }
+    }
+    let js = format!(
+        r#"(async()=>{{const o={};const t0=performance.now();const c=new AbortController();const to=setTimeout(()=>c.abort(),o.timeout);
+try{{const init={{method:o.method,headers:o.headers,credentials:'include',redirect:'follow',signal:c.signal}};if(o.body!==undefined)init.body=o.body;
+const r=await fetch(o.url,init);const b=await r.text();const h={{}};r.headers.forEach((v,k)=>{{h[k]=v}});
+return JSON.stringify({{status:r.status,statusText:r.statusText,headers:h,body:b,url:r.url,duration:Math.round(performance.now()-t0)}})}}
+catch(e){{return JSON.stringify({{error:String(e)}})}}finally{{clearTimeout(to)}}}})()"#,
+        opts
+    );
+    let out = match tab.evaluate(&js, true) {
+        Ok(o) => o,
+        Err(e) => return chrome_error(id, format!("browser evaluate failed: {}", e)),
+    };
+    let v: serde_json::Value = match out.value.as_ref().and_then(|v| v.as_str()).and_then(|s| serde_json::from_str(s).ok()) {
+        Some(v) => v,
+        None => return chrome_error(id, "empty response from browser".into()),
+    };
+    if let Some(e) = v.get("error").and_then(|e| e.as_str()) {
+        return chrome_error(id, e.to_string());
+    }
+    ParasiteResponse {
+        id,
+        msg_type: "response".into(),
+        status: v["status"].as_u64().unwrap_or(0) as u16,
+        status_text: v["statusText"].as_str().unwrap_or("").to_string(),
+        headers: v["headers"].as_object().map(|m| m.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect()).unwrap_or_default(),
+        body: v["body"].as_str().unwrap_or("").to_string(),
+        url: v["url"].as_str().unwrap_or(&req.url).to_string(),
+        duration: v["duration"].as_u64().unwrap_or(0),
+        error: None,
+        message: None,
+    }
 }
 
 /// Convert ParasiteResponse to HttpResponse for seamless integration
