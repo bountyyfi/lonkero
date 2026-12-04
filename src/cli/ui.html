@@ -11,13 +11,14 @@
   }
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;height:100vh;display:flex;flex-direction:column}
-  header{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+  header{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
   header h1{font-size:16px;margin:0;letter-spacing:.5px}
   header .sp{flex:1}
-  .pill{padding:2px 8px;border-radius:999px;font-size:12px;border:1px solid var(--line);color:var(--mut)}
+  .pill{padding:2px 8px;border-radius:999px;font-size:12px;border:1px solid var(--line);color:var(--mut);white-space:nowrap}
   .pill.ok{color:var(--ok);border-color:var(--ok)}
   .pill.bad{color:var(--crit);border-color:var(--crit)}
-  main{flex:1;display:grid;grid-template-columns:340px 1fr;min-height:0}
+  .pill.warn{color:var(--med);border-color:var(--med)}
+  main{flex:1;display:grid;grid-template-columns:350px 1fr;min-height:0}
   aside{border-right:1px solid var(--line);background:var(--panel);overflow:auto;padding:12px}
   section.view{overflow:auto;padding:16px;min-width:0}
   h2{font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--mut);margin:16px 0 8px}
@@ -28,17 +29,24 @@
   textarea{resize:vertical;min-height:54px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
   .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
   .chk{display:flex;gap:6px;align-items:center;margin:6px 0;color:var(--txt);font-size:13px}
+  .chk label{margin:0;color:var(--txt)}
   button{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer}
   button:hover{border-color:var(--accent)}
   button.primary{background:var(--accent);color:#04121f;border-color:var(--accent);font-weight:600;width:100%;padding:9px;margin-top:10px}
   button.danger{border-color:var(--crit);color:var(--crit)}
+  button.sm{padding:3px 9px;font-size:12px}
+  button.sel{background:var(--accent);color:#04121f;border-color:var(--accent)}
   button:disabled{opacity:.5;cursor:not-allowed}
   details{border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin-top:10px}
   summary{cursor:pointer;color:var(--mut);font-size:12px}
+  .presets{display:flex;gap:6px;align-items:center;margin-bottom:10px}
+  .presets select{flex:1}
   .scan-item{padding:8px 10px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;cursor:pointer;background:var(--panel2)}
   .scan-item.sel{border-color:var(--accent)}
   .scan-item .t{font-size:13px;word-break:break-all}
   .scan-item .m{display:flex;gap:8px;align-items:center;font-size:11px;color:var(--mut);margin-top:3px}
+  .scan-item .mini{height:3px;background:var(--line);border-radius:3px;margin-top:6px;overflow:hidden}
+  .scan-item .mini>div{height:100%;background:var(--accent)}
   .st{padding:1px 7px;border-radius:999px;font-size:11px;border:1px solid var(--line)}
   .st.running{color:var(--accent);border-color:var(--accent)}
   .st.completed{color:var(--ok);border-color:var(--ok)}
@@ -46,15 +54,15 @@
   .st.cancelled{color:var(--med);border-color:var(--med)}
   .st.queued{color:var(--mut)}
   .empty{color:var(--mut);text-align:center;margin-top:20vh}
-  .head{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
+  .head{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
   .head .title{flex:1;min-width:240px}
   .head .title .u{font-size:17px;font-weight:600;word-break:break-all}
   .head .title .s{color:var(--mut);font-size:12px;margin-top:2px}
   .bar{height:10px;background:var(--panel2);border-radius:999px;overflow:hidden;margin:14px 0 4px;border:1px solid var(--line)}
   .bar>div{height:100%;background:linear-gradient(90deg,#2b7fd6,var(--accent));width:0;transition:width .4s}
   .bar.done>div{background:var(--ok)}
-  .barinfo{display:flex;justify-content:space-between;color:var(--mut);font-size:12px}
-  .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:14px 0}
+  .barinfo{display:flex;justify-content:space-between;gap:12px;color:var(--mut);font-size:12px}
+  .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:8px;margin:14px 0}
   .tile{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
   .tile .n{font-size:22px;font-weight:700}
   .tile .l{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px}
@@ -63,37 +71,54 @@
   .ph{font-size:11px;padding:3px 8px;border-radius:6px;background:var(--panel2);border:1px solid var(--line);color:var(--mut)}
   .ph.cur{border-color:var(--accent);color:var(--accent)}
   .ph.done{color:var(--ok);border-color:#235a2e}
-  .tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-top:8px}
+  .tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-top:8px;flex-wrap:wrap}
   .tab{padding:7px 14px;cursor:pointer;color:var(--mut);border-bottom:2px solid transparent}
   .tab.on{color:var(--txt);border-color:var(--accent)}
   .tab .c{background:var(--panel2);border-radius:999px;padding:0 7px;font-size:11px;margin-left:4px}
-  .tools{display:flex;gap:8px;align-items:center;margin:10px 0;flex-wrap:wrap}
-  .tools input[type=text]{max-width:260px}
+  .tools{display:flex;gap:10px;align-items:center;margin:10px 0;flex-wrap:wrap}
+  .tools input[type=text]{max-width:240px}
+  .tools select{width:auto}
   table{width:100%;border-collapse:collapse;font-size:13px}
   th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--mut);padding:6px 8px;border-bottom:1px solid var(--line)}
   td{padding:7px 8px;border-bottom:1px solid #20262e;vertical-align:top;word-break:break-word}
   tr.f{cursor:pointer} tr.f:hover{background:var(--panel)}
+  tr.f.triaged td{opacity:.55}
   tr.new{animation:flash 1.6s ease-out}
   @keyframes flash{from{background:#25324a}to{background:transparent}}
   .sev{display:inline-block;padding:1px 8px;border-radius:4px;font-size:11px;font-weight:700;color:#0b0f14}
   .sev.CRITICAL{background:var(--crit)} .sev.HIGH{background:var(--high)} .sev.MEDIUM{background:var(--med)} .sev.LOW{background:var(--low)} .sev.INFO{background:var(--info)}
+  .tri{display:inline-block;padding:0 7px;border-radius:999px;font-size:11px;border:1px solid var(--line);color:var(--mut);white-space:nowrap}
+  .tri.fixed{color:var(--ok);border-color:#235a2e} .tri.accepted{color:var(--med);border-color:#6b5a1d}
   #log{background:#0a0d11;border:1px solid var(--line);border-radius:8px;padding:8px;height:52vh;overflow:auto;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-all}
-  #log .warn{color:var(--med)} #log .error{color:var(--crit)} #log .debug{color:var(--mut)} #log .mod{color:var(--accent)} #log .ph{color:var(--ok);font-weight:700;background:none;border:none;padding:0}
+  #log .warn{color:var(--med)} #log .error{color:var(--crit)} #log .debug{color:var(--mut)} #log .mod{color:var(--accent)} #log .phl{color:var(--ok);font-weight:700}
   .ts{color:#56606b;margin-right:6px}
-  .modules{display:flex;flex-direction:column;gap:2px;max-height:52vh;overflow:auto}
-  .modules div{padding:3px 8px;border-radius:4px;background:var(--panel);font-size:12px}
-  .modules div.cur{background:#17304d;color:var(--accent)}
-  .drawer{position:fixed;top:0;right:0;bottom:0;width:min(560px,100%);background:var(--panel);border-left:1px solid var(--line);padding:18px;overflow:auto;transform:translateX(100%);transition:transform .2s;z-index:10}
+  .checks{display:flex;flex-direction:column;gap:2px;max-height:56vh;overflow:auto}
+  .checks .gh{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--mut);margin:10px 0 3px;display:flex;justify-content:space-between}
+  .ck{display:grid;grid-template-columns:18px 1fr auto auto auto;gap:10px;align-items:center;padding:4px 8px;border-radius:5px;background:var(--panel);font-size:12px}
+  .ck.running{background:#17304d;color:var(--accent)}
+  .ck.skipped{opacity:.5}
+  .ck .ic{text-align:center}
+  .ck .num{color:var(--mut);font-variant-numeric:tabular-nums;min-width:56px;text-align:right}
+  .ck .fnd{color:var(--high);min-width:46px;text-align:right}
+  .spin{display:inline-block;width:9px;height:9px;border:2px solid var(--accent);border-right-color:transparent;border-radius:50%;animation:sp .8s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  .drawer{position:fixed;top:0;right:0;bottom:0;width:min(580px,100%);background:var(--panel);border-left:1px solid var(--line);padding:18px;overflow:auto;transform:translateX(100%);transition:transform .2s;z-index:10}
   .drawer.open{transform:none}
   .drawer h3{margin:4px 0 10px;font-size:16px}
   .drawer .k{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px;margin-top:12px}
   .drawer pre{background:#0a0d11;border:1px solid var(--line);border-radius:6px;padding:8px;white-space:pre-wrap;word-break:break-all;font-size:12px;margin:4px 0}
+  .triage{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:14px}
+  .triage .btns{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
   .menu{position:relative;display:inline-block}
-  .menu .dd{display:none;position:absolute;right:0;top:100%;background:var(--panel2);border:1px solid var(--line);border-radius:6px;z-index:5;min-width:120px}
+  .menu .dd{display:none;position:absolute;right:0;top:100%;background:var(--panel2);border:1px solid var(--line);border-radius:6px;z-index:5;min-width:200px;padding-top:4px}
   .menu:hover .dd,.menu:focus-within .dd{display:block}
   .menu .dd a{display:block;padding:6px 12px;color:var(--txt);text-decoration:none}
   .menu .dd a:hover{background:var(--panel)}
+  .menu .dd .chk{padding:4px 12px;border-bottom:1px solid var(--line);margin:0 0 4px;font-size:12px}
   .err{background:#3a1620;border:1px solid var(--crit);color:#ffb3c0;padding:8px 12px;border-radius:8px;margin:10px 0}
+  .dsec{margin:16px 0 4px;font-size:13px;font-weight:600}
+  .dsec .b{font-weight:400;color:var(--mut);margin-left:6px}
+  .dork{background:#0a0d11;border:1px solid var(--line);border-radius:8px;padding:10px;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-all;margin-bottom:10px}
   @media(max-width:900px){main{grid-template-columns:1fr}aside{max-height:48vh;border-right:0;border-bottom:1px solid var(--line)}}
 </style>
 </head>
@@ -101,11 +126,18 @@
 <header>
   <h1>◆ LONKERO <span style="color:var(--mut);font-weight:400">live scanner</span></h1>
   <span class="sp"></span>
+  <span id="lic" class="pill"></span>
+  <span id="slots" class="pill"></span>
   <span id="conn" class="pill">connecting…</span>
 </header>
 <main>
   <aside>
     <h2>New scan</h2>
+    <div class="presets">
+      <select id="preset" title="Saved scan presets (credentials are stored on the server and never shown here)"><option value="">— preset: none —</option></select>
+      <button type="button" class="sm" id="presetSave" title="Save the current form as a preset">Save</button>
+      <button type="button" class="sm danger" id="presetDel" title="Delete the selected preset">✕</button>
+    </div>
     <form id="form" autocomplete="off">
       <label>Target URL(s) – one per line</label>
       <textarea id="targets" placeholder="https://example.com"></textarea>
@@ -124,16 +156,24 @@
         <div><label>Concurrency</label><input type="number" id="concurrency" value="50" min="1"></div>
         <div><label>Timeout (s)</label><input type="number" id="timeout" value="30" min="1"></div>
       </div>
-      <div class="chk"><input type="checkbox" id="crawl" checked><label for="crawl" style="margin:0;color:var(--txt)">Crawl site</label>
-        <input type="checkbox" id="subdomains" style="margin-left:12px"><label for="subdomains" style="margin:0;color:var(--txt)">Subdomains</label></div>
+      <div class="chk"><input type="checkbox" id="crawl" checked><label for="crawl">Crawl site</label>
+        <input type="checkbox" id="subdomains" style="margin-left:12px"><label for="subdomains">Subdomains</label>
+        <input type="checkbox" id="dorks" style="margin-left:12px"><label for="dorks">Dorks</label></div>
 
       <details><summary>Authentication</summary>
-        <label>Cookie</label><input type="text" id="cookie">
+        <label>Cookie</label><input type="password" id="cookie">
         <label>Bearer token</label><input type="password" id="token">
         <label>HTTP Basic (user:pass)</label><input type="password" id="basicAuth">
         <div class="row"><div><label>Login username</label><input type="text" id="authUsername"></div>
         <div><label>Login password</label><input type="password" id="authPassword"></div></div>
         <label>Login URL</label><input type="text" id="authLoginUrl">
+      </details>
+
+      <details><summary>Multi-role authorization</summary>
+        <div class="chk"><input type="checkbox" id="multiRole"><label for="multiRole">Compare user vs admin access (needs login + admin credentials)</label></div>
+        <div class="row"><div><label>Admin username</label><input type="text" id="adminUsername"></div>
+        <div><label>Admin password</label><input type="password" id="adminPassword"></div></div>
+        <label>Admin login URL</label><input type="text" id="adminLoginUrl">
       </details>
 
       <details><summary>Advanced</summary>
@@ -142,13 +182,22 @@
         <label>Only modules (comma separated)</label><input type="text" id="only" list="modlist">
         <label>Skip modules (comma separated)</label><input type="text" id="skip" list="modlist">
         <datalist id="modlist"></datalist>
-        <div class="row"><div><label>Rate limit (req/s)</label><input type="number" id="rateLimit" value="100" min="1"></div>
-        <div class="chk" style="margin-top:26px"><input type="checkbox" id="noRateLimit"><label for="noRateLimit" style="margin:0;color:var(--txt)">No limit</label></div></div>
-        <div class="chk"><input type="checkbox" id="noMl"><label for="noMl" style="margin:0;color:var(--txt)">Disable ML scoring</label></div>
+        <div class="row"><div><label>Payload intensity</label>
+          <select id="payloadIntensity"><option value="auto">Auto</option><option value="minimal">Minimal</option><option value="standard">Standard</option><option value="extended">Extended</option><option value="maximum">Maximum</option></select></div>
+        <div><label>Rate limit (req/s)</label><input type="number" id="rateLimit" value="100" min="1"></div></div>
+        <div class="chk"><input type="checkbox" id="noRateLimit"><label for="noRateLimit">No rate limit</label>
+          <input type="checkbox" id="noMl" style="margin-left:12px"><label for="noMl">No ML scoring</label></div>
+      </details>
+
+      <details><summary>Browser-Assist (real browser TLS)</summary>
+        <div class="chk"><input type="checkbox" id="browserAssist"><label for="browserAssist">Route requests through the browser extension (paid licence; one at a time)</label></div>
+        <label>Authorization type</label>
+        <select id="browserAssistAuthType"><option value="self">Self-authorized</option><option value="bug-bounty">Bug bounty</option><option value="pentest">Pentest engagement</option><option value="internal-audit">Internal audit</option><option value="dev-testing">Dev / staging</option></select>
+        <label>Scope patterns (comma separated, default: target host)</label><input type="text" id="browserAssistScope">
       </details>
 
       <div class="chk" style="margin-top:12px;align-items:flex-start"><input type="checkbox" id="confirm" style="margin-top:3px">
-        <label for="confirm" style="margin:0;color:var(--txt)">I am authorised to test these targets.</label></div>
+        <label for="confirm">I am authorised to test these targets.</label></div>
       <div id="formerr" class="err" style="display:none"></div>
       <button class="primary" id="start" type="submit">Start scan</button>
     </form>
@@ -174,9 +223,9 @@ if (qs.get('token')) { localStorage.setItem('lonkero_token', TOKEN); history.rep
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const SEVS = ['critical','high','medium','low','info'];
-const PHASES = [
-  [0,'Recon'],[0.5,'JS mining'],[1,'Injection'],[2,'Config'],[3,'Auth'],[4,'API'],[5,'Advanced'],[6,'Protocol'],[7,'Logic'],[8,'Cloud']
-];
+const PHASES = [['0','Recon'],['0.5','JS mining'],['1','Injection'],['2','Config'],['3','Auth'],['4','API'],['5','Advanced'],['6','Protocol'],['7','Logic'],['8','Cloud']];
+const PHASE_NAME = Object.fromEntries(PHASES);
+const FINISHED = ['completed','failed','cancelled'];
 
 async function api(path, opts){
   opts = opts || {};
@@ -188,30 +237,48 @@ async function api(path, opts){
   return j;
 }
 function setConn(ok, txt){ const c=$('conn'); c.textContent = txt || (ok?'connected':'offline'); c.className = 'pill '+(ok?'ok':'bad'); }
+function fmtCvss(v){ const n = Number(v); return isFinite(n) ? n.toFixed(1) : ''; }
 
 // ---------------- state ----------------
-let scans = [];           // snapshots
-let sel = null;           // selected scan id
-let cur = null;           // detail model for selected scan
-let es = null;            // EventSource
+let scans = [];
+let info = null;
+let triage = {};          // fingerprint -> {status,note}
+let presets = [];         // [{name, settings}]
+let sel = null;
+let cur = null;           // model of the selected scan
+let es = null;
 let tab = 'findings';
 let sevFilter = new Set(SEVS);
+let triFilter = 'open';   // open | all | false_positive | fixed | accepted
 let search = '';
 let autoscroll = true;
+let excludeTriaged = false;
 let renderQueued = false;
+let diffState = {base:'', data:null, loading:false};
 
-function newModel(snap){
-  return { snap, findings: [], logs: [], modules: [], phases: {}, curPhase: null, lastSeq: 0, sse: false };
+const triStatus = f => (triage[f.fingerprint] && triage[f.fingerprint].status) || 'open';
+const isHidden = f => ['false_positive','fixed'].includes(triStatus(f));
+
+function newModel(snap){ return { snap, findings: [], logs: [], modules: [], dorks: [], curPhase: null, lastSeq: 0 }; }
+
+// ---------------- header + list ----------------
+async function refreshInfo(){
+  try{
+    info = await api('/api/info');
+    const lic = $('lic');
+    lic.textContent = info.license + ' · ' + info.modulesAuthorized + '/' + info.modulesTotal + ' modules';
+    lic.className = 'pill' + (info.modulesAuthorized < info.modulesTotal ? ' warn' : ' ok');
+    lic.title = info.modulesAuthorized < info.modulesTotal ? 'Some scanner modules need a higher licence (start the server with --license-key). They are skipped.' : 'All modules authorised';
+    $('slots').textContent = info.running + ' running · ' + info.queued + ' queued · ' + info.maxParallel + ' slots';
+  }catch(e){}
 }
-
-// ---------------- scan list ----------------
 async function refreshList(){
   try{
     const j = await api('/api/scans');
     scans = j.scans || [];
     setConn(true);
     renderList();
-    if (cur){ const s = scans.find(x=>x.scanId===cur.snap.scanId); if (s && !cur.sse) { cur.snap = s; queueRender(); } }
+    if (cur && !es){ const s = scans.find(x=>x.scanId===cur.snap.scanId); if (s) { Object.assign(cur.snap, s); queueRender(); } }
   }catch(e){ if(String(e.message)!=='unauthorized') setConn(false); }
 }
 function renderList(){
@@ -220,9 +287,11 @@ function renderList(){
   el.innerHTML = scans.map(s => {
     const c = s.counts || {};
     const sevs = SEVS.filter(k=>c[k]).map(k=>c[k]+' '+k[0].toUpperCase()).join(' · ');
+    const running = s.status==='running';
     return '<div class="scan-item'+(s.scanId===sel?' sel':'')+'" data-id="'+esc(s.scanId)+'">'+
       '<div class="t">'+esc((s.targets||[])[0]||'')+((s.targets||[]).length>1?' +'+((s.targets||[]).length-1):'')+'</div>'+
-      '<div class="m"><span class="st '+esc(s.status)+'">'+esc(s.status)+'</span><span>'+esc(sevs||s.findingsCount+' findings')+'</span></div></div>';
+      '<div class="m"><span class="st '+esc(s.status)+'">'+esc(s.status)+(running?' '+Math.round(s.progress||0)+'%':'')+'</span><span>'+esc(sevs||s.findingsCount+' findings')+'</span></div>'+
+      (running?'<div class="mini"><div style="width:'+Math.round(s.progress||0)+'%"></div></div>':'')+'</div>';
   }).join('');
   el.querySelectorAll('.scan-item').forEach(n => n.onclick = () => select(n.dataset.id));
 }
@@ -235,23 +304,24 @@ async function select(id){
   let snap;
   try { snap = await api('/api/scans/'+encodeURIComponent(id)); } catch(e){ return; }
   cur = newModel(snap);
-  const finished = ['completed','failed','cancelled'].includes(snap.status);
-  if (snap.lastSeq > 0) { cur.findings = []; cur.snap.counts = {}; }   // rebuilt by replaying events
-  else { cur.findings = snap.findings || []; }
+  const finished = FINISHED.includes(snap.status);
+  if (snap.lastSeq > 0) { cur.snap.counts = {}; }          // rebuilt by replaying events
+  else { cur.findings = snap.findings || []; cur.modules = snap.modules || []; cur.dorks = snap.dorks || []; }
   tab = 'findings';
+  diffState = {base:'', data:null, loading:false};
   renderView();
   if (!finished || snap.lastSeq > 0) openStream(id);
 }
 function openStream(id){
-  // replay all events from the start so the log/module/phase history is complete
+  // replay from the start so the checks / log / phase history is complete
   es = new EventSource('/api/scans/'+encodeURIComponent(id)+'/events?after=0&token='+encodeURIComponent(TOKEN));
   es.addEventListener('scan', m => {
     let ev; try{ ev = JSON.parse(m.data); }catch(_){ return; }
     if (!cur || cur.snap.scanId !== id) return;
     handleEvent(ev);
   });
-  es.onopen = () => { setConn(true); if(cur) cur.sse = true; };
-  es.onerror = () => { if (cur && ['completed','failed','cancelled'].includes(cur.snap.status)) { es.close(); } else setConn(false,'reconnecting…'); };
+  es.onopen = () => setConn(true);
+  es.onerror = () => { if (cur && FINISHED.includes(cur.snap.status)) { es.close(); es = null; } else setConn(false,'reconnecting…'); };
 }
 function handleEvent(ev){
   const d = ev.data || {};
@@ -259,20 +329,21 @@ function handleEvent(ev){
   switch(ev.kind){
     case 'status': cur.snap.status = d.status; break;
     case 'scan_started': Object.assign(cur.snap, d); break;
-    case 'log': cur.logs.push({ts:ev.ts, level:d.level, msg:d.msg, kind:'log'}); if(cur.logs.length>5000) cur.logs.splice(0,500); break;
-    case 'phase':
-      cur.curPhase = d.number; cur.phases[d.number] = d.name; cur.snap.progress = Math.max(cur.snap.progress||0, d.progress);
-      cur.snap.phase = 'Phase '+d.number+': '+d.name; break;
-    case 'module': cur.modules.push({ts:ev.ts,label:d.label}); cur.snap.currentModule = d.label; cur.snap.modulesDone = cur.modules.length; break;
-    case 'finding': addFinding(d, true); break;
+    case 'log': cur.logs.push({ts:ev.ts, level:d.level, msg:d.msg}); if(cur.logs.length>5000) cur.logs.splice(0,500); break;
+    case 'phase': cur.curPhase = d.key; cur.snap.progress = Math.max(cur.snap.progress||0, d.progress); cur.snap.phase = 'Phase '+d.key+': '+d.name; break;
+    case 'module': cur.modules[d.index] = {index:d.index,label:d.label,phase:d.phase,status:'running',ms:0,tests:0,findings:0}; cur.snap.currentModule = d.label; break;
+    case 'module_done': { const m = cur.modules[d.index]; if (m){ m.status='done'; m.ms=d.ms; m.tests=d.tests; m.findings=d.findings; } break; }
+    case 'module_skip': cur.modules[d.index] = {index:d.index,label:d.label,phase:d.phase,status:'skipped',ms:0,tests:0,findings:0}; break;
+    case 'dorks': cur.dorks.push(d); break;
+    case 'finding': addFinding(d); break;
     case 'results': cur.findings = d.findings || []; cur.snap.counts = d.counts || {}; cur.snap.testsRun = d.testsRun; break;
-    case 'metrics': cur.snap.modulesDone = d.modulesDone; if (d.progress>(cur.snap.progress||0)) cur.snap.progress = d.progress; break;
-    case 'scan_finished': Object.assign(cur.snap, d); if (es) es.close(); refreshList(); break;
+    case 'metrics': Object.assign(cur.snap, {modulesDone:d.modulesDone, modulesStarted:d.modulesStarted, testsRun:d.testsRun}); if (d.progress>(cur.snap.progress||0)) cur.snap.progress = d.progress; break;
+    case 'scan_finished': Object.assign(cur.snap, d); if (es){ es.close(); es = null; } refreshList(); refreshInfo(); break;
   }
   queueRender();
 }
-function addFinding(f, isNew){
-  f.__new = !!isNew;
+function addFinding(f){
+  f.__new = true;
   cur.findings.push(f);
   const k = String(f.severity||'').toLowerCase();
   cur.snap.counts = cur.snap.counts || {};
@@ -286,21 +357,31 @@ function queueRender(){
 
 // ---------------- detail view ----------------
 function fmtDur(ms){ if(ms<0) ms=0; const s=Math.floor(ms/1000); const m=Math.floor(s/60); const h=Math.floor(m/60);
-  return (h?h+'h ':'')+(m%60?(m%60)+'m ':'')+(s%60)+'s'; }
+  return h? h+'h '+(m%60)+'m' : m? m+'m '+(s%60)+'s' : (ms<1000? ms+'ms' : (ms/1000).toFixed(1)+'s'); }
 function elapsed(s){
   if (!s.startedAt) return '';
   const end = s.finishedAt ? Date.parse(s.finishedAt) : Date.now();
   return fmtDur(end - Date.parse(s.startedAt));
 }
-function fmtCvss(v){ const n = Number(v); return isFinite(n) ? n.toFixed(1) : ''; }
 function setHtml(el, html){ if (el.__h === html) return false; el.__h = html; el.innerHTML = html; return true; }
+function openCounts(){
+  const c = {}; let triaged = 0;
+  cur.findings.forEach(f => { if (isHidden(f)) { triaged++; return; } const k = String(f.severity||'').toLowerCase(); c[k] = (c[k]||0)+1; });
+  return {c, triaged};
+}
+function prevScanFor(s){
+  const t = (s.targets||[])[0];
+  const older = scans.filter(x => x.scanId!==s.scanId && (x.targets||[])[0]===t && x.status==='completed' && (x.startedAt||'') < (s.startedAt||''));
+  older.sort((a,b)=> (b.startedAt||'').localeCompare(a.startedAt||''));
+  return older[0] || null;
+}
+
 function renderView(light){
   if (!cur){ return; }
-  const s = cur.snap, c = s.counts || {};
+  const s = cur.snap;
   const running = s.status==='running' || s.status==='queued';
   const pct = Math.round(s.progress||0);
   const view = $('view');
-  // Full build once, then patch parts to keep scroll positions
   if (!light || !$('hdr')) {
     view.innerHTML =
       '<div class="head" id="hdr"></div>'+
@@ -311,123 +392,241 @@ function renderView(light){
       '<div class="tabs" id="tabs"></div><div id="tabbody"></div>';
   }
   const rep = ['json','html','markdown','sarif','csv','junit','pdf','xlsx'].map(f =>
-      '<a href="/api/scans/'+encodeURIComponent(s.scanId)+'/report?format='+f+'&token='+encodeURIComponent(TOKEN)+'" download>'+f.toUpperCase()+'</a>').join('');
+      '<a href="/api/scans/'+encodeURIComponent(s.scanId)+'/report?format='+f+(excludeTriaged?'&triage=exclude':'')+'&token='+encodeURIComponent(TOKEN)+'" download>'+f.toUpperCase()+'</a>').join('');
   const hdrChanged = setHtml($('hdr'),
     '<div class="title"><div class="u">'+esc((s.targets||[]).join(', '))+'</div>'+
     '<div class="s"><span class="st '+esc(s.status)+'">'+esc(s.status)+'</span> · mode '+esc((s.config||{}).mode||'')+' · elapsed <span id="el"></span>'+
-    ((s.config||{}).authenticated?' · authenticated':'')+'</div></div>'+
-    (running?'<button class="danger" id="cancel">Cancel scan</button>':'')+
-    (s.status!=='queued'&&(cur.findings.length||s.status==='completed')?'<div class="menu"><button>Download report ▾</button><div class="dd">'+rep+'</div></div>':''));
+    ((s.config||{}).authenticated?' · authenticated':'')+((s.config||{}).preset?' · preset '+esc(s.config.preset):'')+'</div></div>'+
+    (running?'<button class="danger" id="cancel">Cancel scan</button>':'<button class="danger sm" id="delscan">Delete</button>')+
+    (s.status!=='queued'&&(cur.findings.length||s.status==='completed')?'<div class="menu"><button>Download report ▾</button><div class="dd"><div class="chk"><input type="checkbox" id="exTri" '+(excludeTriaged?'checked':'')+'><label for="exTri">exclude false positives / fixed</label></div>'+rep+'</div></div>':''));
   $('el').textContent = elapsed(s);
-  const cb = $('cancel'); if (cb && hdrChanged) cb.onclick = async () => { cb.disabled = true; try{ await api('/api/scans/'+encodeURIComponent(s.scanId)+'/cancel',{method:'POST'}); }catch(e){} };
+  if (hdrChanged) {
+    const cb = $('cancel'); if (cb) cb.onclick = async () => { cb.disabled = true; try{ await api('/api/scans/'+encodeURIComponent(s.scanId)+'/cancel',{method:'POST'}); }catch(e){} };
+    const db = $('delscan'); if (db) db.onclick = async () => {
+      if (!confirm('Delete this scan from history?')) return;
+      try{ await api('/api/scans/'+encodeURIComponent(s.scanId),{method:'DELETE'}); }catch(e){ alert(e.message); return; }
+      if (es){ es.close(); es = null; } cur = null; sel = null; $('view').innerHTML = '<div class="empty">Scan deleted.</div>'; refreshList();
+    };
+    const ex = $('exTri'); if (ex) ex.onchange = () => { excludeTriaged = ex.checked; renderView(false); };
+  }
 
   $('bar').className = 'bar'+(s.status==='completed'?' done':'');
   $('bar').firstChild.style.width = (s.status==='completed'?100:pct)+'%';
-  $('bi1').textContent = s.status==='queued' ? 'Waiting for the running scan to finish…' : (s.currentModule ? 'Now: '+s.currentModule : (s.phase||''));
-  $('bi2').textContent = pct+'% · '+(s.modulesDone||0)+' checks started'+(s.testsRun?' · '+s.testsRun+' tests':'');
+  $('bi1').textContent = s.status==='queued' ? 'Waiting for a free scan slot…' : (s.currentModule ? 'Now: '+s.currentModule : (s.phase||''));
+  $('bi2').textContent = pct+'% · '+(s.modulesDone||0)+' checks done'+(s.testsRun?' · '+s.testsRun+' tests':'');
 
-  setHtml($('phases'), PHASES.map(p => {
+  const doneByPhase = {}; cur.modules.forEach(m => { if (m && m.status==='done') doneByPhase[m.phase] = (doneByPhase[m.phase]||0)+1; });
+  const curIdx = PHASES.findIndex(p => p[0]===cur.curPhase);
+  setHtml($('phases'), PHASES.map((p,i) => {
     let cls = 'ph';
-    if (cur.curPhase !== null) { if (p[0] === cur.curPhase) cls += ' cur'; else if (p[0] < cur.curPhase) cls += ' done'; }
-    if (s.status==='completed') cls = 'ph done';
-    return '<span class="'+cls+'">'+p[0]+' '+esc(p[1])+'</span>';
+    if (s.status==='completed') cls += ' done'; else if (curIdx>=0) { if (i===curIdx) cls += ' cur'; else if (i<curIdx) cls += ' done'; }
+    const n = doneByPhase[p[0]];
+    return '<span class="'+cls+'">'+p[0]+' '+esc(p[1])+(n?' · '+n:'')+'</span>';
   }).join(''));
 
-  setHtml($('tiles'), SEVS.map(k => '<div class="tile '+k+'"><div class="n">'+(c[k]||0)+'</div><div class="l">'+k+'</div></div>').join('') +
-    '<div class="tile"><div class="n">'+cur.findings.length+'</div><div class="l">total</div></div>');
+  const oc = openCounts();
+  setHtml($('tiles'), SEVS.map(k => '<div class="tile '+k+'"><div class="n">'+(oc.c[k]||0)+'</div><div class="l">'+k+'</div></div>').join('') +
+    '<div class="tile"><div class="n">'+(cur.findings.length-oc.triaged)+'</div><div class="l">open'+(oc.triaged?' · '+oc.triaged+' triaged':'')+'</div></div>');
 
   $('errbox').innerHTML = s.error ? '<div class="err">'+esc(s.error)+'</div>' : '';
 
-  $('tabs').innerHTML = [['findings','Findings',cur.findings.length],['log','Live log',cur.logs.length],['modules','Checks',cur.modules.length]]
-    .map(t => '<div class="tab'+(tab===t[0]?' on':'')+'" data-t="'+t[0]+'">'+t[1]+'<span class="c">'+t[2]+'</span></div>').join('');
+  const tabs = [['findings','Findings',cur.findings.length-oc.triaged],['checks','Checks',cur.modules.filter(Boolean).length],['log','Live log',cur.logs.length],['diff','Diff',diffState.data?diffState.data.counts.new+' new':'']];
+  if (cur.dorks.length) tabs.push(['dorks','Dorks',cur.dorks.length]);
+  setHtml($('tabs'), tabs.map(t => '<div class="tab'+(tab===t[0]?' on':'')+'" data-t="'+t[0]+'">'+t[1]+(t[2]!==''?'<span class="c">'+t[2]+'</span>':'')+'</div>').join(''));
   $('tabs').querySelectorAll('.tab').forEach(n => n.onclick = () => { tab = n.dataset.t; renderView(); });
 
   renderTab(light);
 }
+
 function renderTab(light){
   const body = $('tabbody');
   if (tab === 'findings') {
     if (!light || !$('ftable')) {
       body.innerHTML = '<div class="tools" id="ftools">'+
         SEVS.map(k=>'<label class="chk" style="margin:0"><input type="checkbox" data-sev="'+k+'" '+(sevFilter.has(k)?'checked':'')+'> '+k+'</label>').join('')+
+        '<select id="ftri"><option value="open">Open</option><option value="all">All</option><option value="false_positive">False positives</option><option value="fixed">Fixed</option><option value="accepted">Accepted risk</option></select>'+
         '<input type="text" id="fsearch" placeholder="Filter by type, URL, parameter…" value="'+esc(search)+'"></div>'+
-        '<table><thead><tr><th>Severity</th><th>Type</th><th>URL</th><th>Parameter</th><th>CVSS</th></tr></thead><tbody id="ftable"></tbody></table>';
+        '<table><thead><tr><th>Severity</th><th>Type</th><th>URL</th><th>Parameter</th><th>CVSS</th><th>Status</th></tr></thead><tbody id="ftable"></tbody></table>';
       body.querySelectorAll('[data-sev]').forEach(i => i.onchange = () => { i.checked ? sevFilter.add(i.dataset.sev) : sevFilter.delete(i.dataset.sev); renderTab(true); });
+      $('ftri').value = triFilter; $('ftri').onchange = e => { triFilter = e.target.value; renderTab(true); };
       $('fsearch').oninput = e => { search = e.target.value.toLowerCase(); renderTab(true); };
     }
     const rows = cur.findings
       .map((f,i) => [f,i])
       .filter(([f]) => sevFilter.has(String(f.severity||'').toLowerCase()) &&
+        (triFilter==='all' || (triFilter==='open' ? !isHidden(f) : triStatus(f)===triFilter)) &&
         (!search || (f.type+' '+f.url+' '+(f.parameter||'')+' '+f.description).toLowerCase().includes(search)))
       .sort((a,b) => SEVS.indexOf(String(a[0].severity).toLowerCase()) - SEVS.indexOf(String(b[0].severity).toLowerCase()));
-    $('ftable').innerHTML = rows.length ? rows.map(([f,i]) =>
-      '<tr class="f'+(f.__new?' new':'')+'" data-i="'+i+'"><td><span class="sev '+esc(f.severity)+'">'+esc(f.severity)+'</span></td><td>'+esc(f.type)+'</td><td>'+esc(f.url)+'</td><td>'+esc(f.parameter||'')+'</td><td>'+esc(fmtCvss(f.cvss))+'</td></tr>').join('')
-      : '<tr><td colspan="5" style="color:var(--mut);padding:20px">'+(cur.snap.status==='running'?'No findings yet – results appear here as soon as they are found.':'No findings.')+'</td></tr>';
+    $('ftable').innerHTML = rows.length ? rows.map(([f,i]) => {
+      const ts = triStatus(f);
+      return '<tr class="f'+(f.__new?' new':'')+(isHidden(f)?' triaged':'')+'" data-i="'+i+'"><td><span class="sev '+esc(f.severity)+'">'+esc(f.severity)+'</span></td><td>'+esc(f.type)+'</td><td>'+esc(f.url)+'</td><td>'+esc(f.parameter||'')+'</td><td>'+esc(fmtCvss(f.cvss))+'</td><td>'+(ts!=='open'?'<span class="tri '+esc(ts)+'">'+esc(ts.replace('_',' '))+'</span>':'')+'</td></tr>';
+    }).join('')
+      : '<tr><td colspan="6" style="color:var(--mut);padding:20px">'+(cur.snap.status==='running'?'No findings yet – results appear here as soon as they are found.':'No findings match the filters.')+'</td></tr>';
     cur.findings.forEach(f => { f.__new = false; });
     $('ftable').querySelectorAll('tr.f').forEach(r => r.onclick = () => openDrawer(cur.findings[+r.dataset.i]));
+  } else if (tab === 'checks') {
+    const mods = cur.modules.filter(Boolean);
+    const groups = []; const idx = {};
+    mods.forEach(m => { const k = m.phase || '?'; if (!(k in idx)) { idx[k] = groups.length; groups.push({k, items:[]}); } groups[idx[k]].items.push(m); });
+    body.innerHTML = '<div class="checks" id="checks">' + (groups.map(g => {
+      const done = g.items.filter(m=>m.status==='done').length;
+      return '<div class="gh"><span>Phase '+esc(g.k)+' · '+esc(PHASE_NAME[g.k]||'')+'</span><span>'+done+'/'+g.items.length+'</span></div>'+
+        g.items.map(m => '<div class="ck '+esc(m.status)+'"><span class="ic">'+(m.status==='running'?'<span class="spin"></span>':m.status==='done'?'✓':'–')+'</span><span>'+esc(m.label.replace(/^(Testing|Checking|Scanning|Running|Skipping)\s*/,''))+'</span>'+
+          '<span class="num">'+(m.status==='done'?fmtDur(m.ms):'')+'</span><span class="num">'+(m.status==='done'?m.tests+' tests':(m.status==='skipped'?'skipped':''))+'</span><span class="fnd">'+(m.findings?m.findings+' ⚑':'')+'</span></div>').join('');
+    }).join('') || '<div style="color:var(--mut);padding:16px">No checks have started yet.</div>') + '</div>';
+    const c = $('checks'); if (cur.snap.status==='running') c.scrollTop = c.scrollHeight;
   } else if (tab === 'log') {
     if (!$('log')) {
       body.innerHTML = '<div class="tools"><label class="chk" style="margin:0"><input type="checkbox" id="as" '+(autoscroll?'checked':'')+'> auto-scroll</label></div><div id="log"></div>';
       $('as').onchange = e => autoscroll = e.target.checked;
     }
     const lg = $('log');
-    const html = cur.logs.slice(-1500).map(l => {
-      let cls = l.level; if (/^Phase /.test(l.msg)) cls='ph'; else if (/^  - /.test(l.msg)) cls='mod';
+    lg.innerHTML = cur.logs.slice(-1500).map(l => {
+      let cls = l.level; if (/^Phase /.test(l.msg)) cls='phl'; else if (/^  - /.test(l.msg)) cls='mod';
       return '<div class="'+esc(cls)+'"><span class="ts">'+esc(l.ts.substr(11,8))+'</span>'+esc(l.msg)+'</div>';
     }).join('');
-    lg.innerHTML = html;
     if (autoscroll) lg.scrollTop = lg.scrollHeight;
-  } else {
-    body.innerHTML = '<div class="modules" id="mods">'+cur.modules.map((m,i,a) =>
-      '<div class="'+(i===a.length-1&&cur.snap.status==='running'?'cur':'')+'"><span class="ts">'+esc(m.ts.substr(11,8))+'</span>'+esc(m.label)+'</div>').join('')+'</div>';
-    const m = $('mods'); m.scrollTop = m.scrollHeight;
+  } else if (tab === 'diff') {
+    renderDiff(light);
+  } else if (tab === 'dorks') {
+    body.innerHTML = cur.dorks.map(d => '<div class="dsec">'+esc(d.target)+'</div><div class="dork">'+esc(d.text)+'</div>').join('');
   }
 }
 
+// ---------------- diff ----------------
+function renderDiff(light){
+  const body = $('tabbody'); const s = cur.snap;
+  if (s.status==='running' || s.status==='queued') {
+    body.innerHTML = '<div style="color:var(--mut);padding:16px">The diff is available once this scan has finished (findings are still coming in).</div>';
+    return;
+  }
+  const others = scans.filter(x => x.scanId!==s.scanId && x.status!=='queued' && x.status!=='running');
+  if (!diffState.base) { const p = prevScanFor(s); if (p) diffState.base = p.scanId; }
+  if (!light || !$('dbase')) {
+    body.innerHTML = '<div class="tools"><label style="margin:0">Compare against</label><select id="dbase"><option value="">— choose a baseline scan —</option>'+
+      others.map(x => '<option value="'+esc(x.scanId)+'">'+esc((x.targets||[])[0]||'')+' · '+esc((x.startedAt||'').replace('T',' ').substr(0,16))+' · '+esc(x.status)+' ('+x.findingsCount+')</option>').join('')+
+      '</select><button class="sm" id="dgo">Compare</button></div><div id="dout"></div>';
+    $('dbase').value = diffState.base;
+    $('dbase').onchange = e => { diffState.base = e.target.value; diffState.data = null; };
+    $('dgo').onclick = loadDiff;
+    if (diffState.base && !diffState.data && !diffState.loading) loadDiff();
+  }
+  const out = $('dout'); if (!out) return;
+  if (diffState.loading) { out.innerHTML = '<div style="color:var(--mut)">Comparing…</div>'; return; }
+  const d = diffState.data;
+  if (!d) { out.innerHTML = '<div style="color:var(--mut);padding:16px">'+(others.length?'Pick a baseline scan and press Compare. New findings were not present in the baseline; resolved findings were in the baseline but are gone now.':'No other finished scans to compare with yet.')+'</div>'; return; }
+  const sec = (title, items) => '<div class="dsec">'+title+'<span class="b">'+items.length+'</span></div>'+
+    (items.length? '<table><tbody>'+items.map(f => '<tr class="f" data-fp="'+esc(f.fingerprint)+'"><td style="width:90px"><span class="sev '+esc(f.severity)+'">'+esc(f.severity)+'</span></td><td>'+esc(f.type)+'</td><td>'+esc(f.url)+'</td><td>'+esc(f.parameter||'')+'</td><td>'+(isHidden(f)?'<span class="tri '+esc(triStatus(f))+'">'+esc(triStatus(f).replace('_',' '))+'</span>':'')+'</td></tr>').join('')+'</tbody></table>' : '<div style="color:var(--mut);font-size:12px">none</div>');
+  out.innerHTML = sec('New since baseline', d.new)+sec('Resolved since baseline', d.resolved)+sec('Unchanged', d.unchanged);
+  const all = d.new.concat(d.resolved, d.unchanged);
+  out.querySelectorAll('tr.f').forEach(r => r.onclick = () => openDrawer(all.find(f => f.fingerprint===r.dataset.fp)));
+}
+async function loadDiff(){
+  if (!diffState.base) return;
+  diffState.loading = true; renderTab(true);
+  try { diffState.data = await api('/api/diff?base='+encodeURIComponent(diffState.base)+'&target='+encodeURIComponent(cur.snap.scanId)); }
+  catch(e){ diffState.data = null; alert(e.message); }
+  diffState.loading = false; renderView(true);
+}
+
+// ---------------- finding drawer + triage ----------------
 function openDrawer(f){
   if (!f) return;
   const dr = $('drawer');
   const kv = (k,v) => v ? '<div class="k">'+k+'</div><pre>'+esc(v)+'</pre>' : '';
-  dr.innerHTML = '<button id="dclose" style="float:right">Close</button><span class="sev '+esc(f.severity)+'">'+esc(f.severity)+'</span>'+
+  const t = triage[f.fingerprint] || {status:'open', note:''};
+  dr.innerHTML = '<button id="dclose" style="float:right">Close</button><span class="sev '+esc(f.severity)+'">'+esc(f.severity)+'</span> '+
+    (t.status!=='open'?'<span class="tri '+esc(t.status)+'">'+esc(t.status.replace('_',' '))+'</span>':'')+
     '<h3>'+esc(f.type)+'</h3>'+
+    '<div class="triage"><b>Triage</b> <span style="color:var(--mut);font-size:12px">– applies to this finding in every scan</span>'+
+    '<div class="btns">'+[['open','Open'],['false_positive','False positive'],['fixed','Fixed'],['accepted','Accepted risk']].map(x =>
+      '<button class="sm'+(t.status===x[0]?' sel':'')+'" data-tri="'+x[0]+'">'+x[1]+'</button>').join('')+'</div>'+
+    '<textarea id="tnote" placeholder="Note (why, ticket link, …)" style="min-height:48px">'+esc(t.note||'')+'</textarea></div>'+
     kv('URL', f.url)+kv('Parameter', f.parameter)+kv('Description', f.description)+kv('Payload', f.payload)+kv('Evidence', f.evidence)+
     kv('CWE / CVSS', (f.cwe||'')+' · CVSS '+fmtCvss(f.cvss)+' · confidence '+(f.confidence||'')+(f.verified?' · verified':''))+
     kv('Remediation', f.remediation);
   dr.classList.add('open');
   $('dclose').onclick = () => dr.classList.remove('open');
+  dr.querySelectorAll('[data-tri]').forEach(b => b.onclick = async () => {
+    const status = b.dataset.tri, note = $('tnote').value;
+    try{
+      await api('/api/triage/'+encodeURIComponent(f.fingerprint), {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({status:status, note:note})});
+      if (status==='open' && !note) delete triage[f.fingerprint]; else triage[f.fingerprint] = {status:status, note:note};
+      openDrawer(f); renderView(true);
+    }catch(e){ alert(e.message); }
+  });
 }
 document.addEventListener('keydown', e => { if (e.key==='Escape') $('drawer').classList.remove('open'); });
 
-// ---------------- form ----------------
+// ---------------- form + presets ----------------
 const csv = v => v.split(',').map(s=>s.trim()).filter(Boolean);
 const lines = v => v.split('\n').map(s=>s.trim()).filter(Boolean);
+// [id, kind]  kinds: str num bool lines csv secret
+const FIELDS = [
+  ['targets','lines'],['mode','str'],['maxDepth','num'],['concurrency','num'],['timeout','num'],['crawl','bool'],['subdomains','bool'],['dorks','bool'],
+  ['cookie','secret'],['token','secret'],['basicAuth','secret'],['authUsername','str'],['authPassword','secret'],['authLoginUrl','str'],
+  ['multiRole','bool'],['adminUsername','str'],['adminPassword','secret'],['adminLoginUrl','str'],
+  ['headers','lines'],['userAgent','str'],['only','csv'],['skip','csv'],['payloadIntensity','str'],['rateLimit','num'],['noRateLimit','bool'],['noMl','bool'],
+  ['browserAssist','bool'],['browserAssistAuthType','str'],['browserAssistScope','csv']
+];
+function collectSettings(){
+  const o = {};
+  FIELDS.forEach(([id,kind]) => {
+    const el = $(id);
+    if (kind==='bool') o[id] = el.checked;
+    else if (kind==='num') o[id] = +el.value;
+    else if (kind==='lines') o[id] = lines(el.value);
+    else if (kind==='csv') o[id] = csv(el.value);
+    else o[id] = el.value.trim() || null;
+  });
+  return o;
+}
+function applySettings(s){
+  FIELDS.forEach(([id,kind]) => {
+    const el = $(id); const v = s[id];
+    if (v === undefined) return;
+    if (kind==='bool') el.checked = !!v;
+    else if (kind==='lines') el.value = (v||[]).join('\n');
+    else if (kind==='csv') el.value = (v||[]).join(', ');
+    else el.value = v==null ? '' : v;
+  });
+}
+function renderPresets(){
+  const s = $('preset'); const prev = s.value;
+  s.innerHTML = '<option value="">— preset: none —</option>' + presets.map(p => '<option value="'+esc(p.name)+'">'+esc(p.name)+'</option>').join('');
+  s.value = presets.some(p=>p.name===prev) ? prev : '';
+}
+async function loadPresets(){
+  try{ presets = (await api('/api/presets')).presets || []; renderPresets(); }catch(e){}
+}
+$('preset').onchange = () => {
+  const p = presets.find(x => x.name === $('preset').value);
+  if (p) applySettings(p.settings);
+};
+$('presetSave').onclick = async () => {
+  const name = prompt('Preset name (an existing name is updated):', $('preset').value || '');
+  if (!name) return;
+  try{
+    await api('/api/presets/'+encodeURIComponent(name), {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(collectSettings())});
+    await loadPresets(); $('preset').value = name; $('preset').onchange();
+  }catch(e){ alert(e.message); }
+};
+$('presetDel').onclick = async () => {
+  const name = $('preset').value; if (!name) return;
+  if (!confirm('Delete preset "'+name+'" and its saved credentials?')) return;
+  try{ await api('/api/presets/'+encodeURIComponent(name), {method:'DELETE'}); await loadPresets(); }catch(e){ alert(e.message); }
+};
+
 $('form').onsubmit = async e => {
   e.preventDefault();
   const fe = $('formerr'); fe.style.display='none';
-  const val = id => $(id).value.trim();
-  const opt = id => val(id) || null;
-  const body = {
-    targets: lines($('targets').value),
-    mode: $('mode').value,
-    crawl: $('crawl').checked,
-    maxDepth: +$('maxDepth').value,
-    concurrency: +$('concurrency').value,
-    timeout: +$('timeout').value,
-    subdomains: $('subdomains').checked,
-    rateLimit: +$('rateLimit').value,
-    noRateLimit: $('noRateLimit').checked,
-    noMl: $('noMl').checked,
-    cookie: opt('cookie'), token: opt('token'), basicAuth: opt('basicAuth'),
-    authUsername: opt('authUsername'), authPassword: opt('authPassword'), authLoginUrl: opt('authLoginUrl'),
-    userAgent: opt('userAgent'),
-    headers: lines($('headers').value),
-    only: csv(val('only')), skip: csv(val('skip')),
-    confirmAuthorized: $('confirm').checked
-  };
+  const body = collectSettings();
+  body.confirmAuthorized = $('confirm').checked;
+  body.preset = $('preset').value || null;
   $('start').disabled = true;
   try{
     const snap = await api('/api/scans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    await refreshList();
+    await refreshList(); refreshInfo();
     select(snap.scanId);
   }catch(err){ fe.textContent = err.message; fe.style.display='block'; }
   finally{ $('start').disabled = false; }
@@ -440,10 +639,10 @@ async function init(){
     const m = await api('/api/modules');
     $('modlist').innerHTML = (m.modules||[]).map(x=>'<option value="'+esc(x)+'">').join('');
   }catch(_){}
-  await refreshList();
-  setInterval(refreshList, 3000);
-  setInterval(() => { if (cur && (cur.snap.status==='running')) renderView(true); }, 1000);
-  // open the most recent running scan automatically
+  try{ triage = (await api('/api/triage')).triage || {}; }catch(_){}
+  await Promise.all([refreshInfo(), refreshList(), loadPresets()]);
+  setInterval(() => { refreshList(); refreshInfo(); }, 3000);
+  setInterval(() => { if (cur && cur.snap.status==='running') renderView(true); }, 1000);
   const run = scans.find(s=>s.status==='running') || scans[0];
   if (run) select(run.scanId);
 }

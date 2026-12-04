@@ -86,6 +86,10 @@ enum Commands {
         /// Access token for the UI/API (random if not given)
         #[arg(long, env = "LONKERO_UI_TOKEN")]
         ui_token: Option<String>,
+
+        /// Maximum number of scans running in parallel
+        #[arg(long, default_value = "3")]
+        max_parallel: usize,
     },
     /// Scan a target for vulnerabilities
     Scan {
@@ -654,8 +658,8 @@ async fn async_main(cli: Cli) -> Result<()> {
             )
             .await
         }
-        Commands::Serve { bind, ui_token } => {
-            server::run_server(bind, ui_token, cli.license_key.clone()).await
+        Commands::Serve { bind, ui_token, max_parallel } => {
+            server::run_server(bind, ui_token, cli.license_key.clone(), max_parallel).await
         }
         Commands::List { verbose, category } => list_scanners(verbose, category),
         Commands::Validate { targets } => validate_targets(targets).await,
@@ -1686,7 +1690,11 @@ async fn run_scan(
         for target in &targets {
             let dork_results = engine.google_dorking_scanner.generate_dorks(target);
             let output_text = GoogleDorkingScanner::format_dorks_for_display(&dork_results);
-            println!("{}", output_text);
+            if let Some(r) = &reporter {
+                r.add_dorks(serde_json::json!({ "target": target, "text": output_text }));
+            } else {
+                println!("{}", output_text);
+            }
 
             // If output file is specified, save dorks to a separate file
             if let Some(ref out_path) = output {
@@ -2333,7 +2341,7 @@ async fn execute_standalone_scan(
     )?);
 
     let mut all_vulnerabilities = lonkero_scanner::events::VulnCollector::new();
-    let mut total_tests: u64 = 0;
+    let mut total_tests = lonkero_scanner::events::TestCounter::new();
 
     // ==========================================================================
     // INTELLIGENCE SYSTEM INITIALIZATION (v3.5)
@@ -5196,7 +5204,7 @@ async fn execute_standalone_scan(
     let mut results = ScanResults {
         scan_id: job.scan_id.clone(),
         target: target.clone(),
-        tests_run: total_tests,
+        tests_run: total_tests.get(),
         vulnerabilities: all_vulnerabilities,
         started_at,
         completed_at: chrono::Utc::now().to_rfc3339(),
