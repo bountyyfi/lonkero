@@ -292,6 +292,7 @@ function elapsed(s){
   const end = s.finishedAt ? Date.parse(s.finishedAt) : Date.now();
   return fmtDur(end - Date.parse(s.startedAt));
 }
+function fmtCvss(v){ const n = Number(v); return isFinite(n) ? n.toFixed(1) : ''; }
 function setHtml(el, html){ if (el.__h === html) return false; el.__h = html; el.innerHTML = html; return true; }
 function renderView(light){
   if (!cur){ return; }
@@ -360,7 +361,7 @@ function renderTab(light){
         (!search || (f.type+' '+f.url+' '+(f.parameter||'')+' '+f.description).toLowerCase().includes(search)))
       .sort((a,b) => SEVS.indexOf(String(a[0].severity).toLowerCase()) - SEVS.indexOf(String(b[0].severity).toLowerCase()));
     $('ftable').innerHTML = rows.length ? rows.map(([f,i]) =>
-      '<tr class="f'+(f.__new?' new':'')+'" data-i="'+i+'"><td><span class="sev '+esc(f.severity)+'">'+esc(f.severity)+'</span></td><td>'+esc(f.type)+'</td><td>'+esc(f.url)+'</td><td>'+esc(f.parameter||'')+'</td><td>'+esc(f.cvss)+'</td></tr>').join('')
+      '<tr class="f'+(f.__new?' new':'')+'" data-i="'+i+'"><td><span class="sev '+esc(f.severity)+'">'+esc(f.severity)+'</span></td><td>'+esc(f.type)+'</td><td>'+esc(f.url)+'</td><td>'+esc(f.parameter||'')+'</td><td>'+esc(fmtCvss(f.cvss))+'</td></tr>').join('')
       : '<tr><td colspan="5" style="color:var(--mut);padding:20px">'+(cur.snap.status==='running'?'No findings yet – results appear here as soon as they are found.':'No findings.')+'</td></tr>';
     cur.findings.forEach(f => { f.__new = false; });
     $('ftable').querySelectorAll('tr.f').forEach(r => r.onclick = () => openDrawer(cur.findings[+r.dataset.i]));
@@ -390,7 +391,7 @@ function openDrawer(f){
   dr.innerHTML = '<button id="dclose" style="float:right">Close</button><span class="sev '+esc(f.severity)+'">'+esc(f.severity)+'</span>'+
     '<h3>'+esc(f.type)+'</h3>'+
     kv('URL', f.url)+kv('Parameter', f.parameter)+kv('Description', f.description)+kv('Payload', f.payload)+kv('Evidence', f.evidence)+
-    kv('CWE / CVSS', (f.cwe||'')+' · CVSS '+(f.cvss||'')+' · confidence '+(f.confidence||'')+(f.verified?' · verified':''))+
+    kv('CWE / CVSS', (f.cwe||'')+' · CVSS '+fmtCvss(f.cvss)+' · confidence '+(f.confidence||'')+(f.verified?' · verified':''))+
     kv('Remediation', f.remediation);
   dr.classList.add('open');
   $('dclose').onclick = () => dr.classList.remove('open');
