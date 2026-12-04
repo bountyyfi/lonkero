@@ -120,6 +120,17 @@ pub struct HttpClient {
     intelligence_bus: Option<Arc<IntelligenceBus>>,
     /// Optional real-browser transport (Browser-Assist): in-scope requests go through Chrome
     browser: Arc<std::sync::RwLock<Option<Arc<crate::browser_assist::BrowserAssistClient>>>>,
+    /// Per-origin "catch-all" fingerprint (server answers 200 for any path)
+    catchall: Arc<tokio::sync::Mutex<std::collections::HashMap<String, Arc<tokio::sync::OnceCell<Option<CatchAll>>>>>>,
+    /// URLs given as scan targets: never rewritten by the catch-all filter
+    protected: Arc<std::sync::RwLock<std::collections::HashSet<String>>>,
+}
+
+/// Fingerprint of a server's response to a non-existent path.
+#[derive(Debug, Clone)]
+pub struct CatchAll {
+    len: usize,
+    ctype: String,
 }
 
 impl HttpClient {
@@ -259,6 +270,8 @@ impl HttpClient {
             response_analyzer: None,
             intelligence_bus: None,
             browser: Arc::new(std::sync::RwLock::new(None)),
+            catchall: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            protected: Arc::new(std::sync::RwLock::new(std::collections::HashSet::new())),
         })
     }
 
@@ -293,6 +306,113 @@ impl HttpClient {
                 tracing::debug!("[Browser-Assist] {} {} failed in browser ({}), using direct client", method, url, e);
                 None
             }
+        }
+    }
+
+    /// Mark a URL (a scan target) so the catch-all filter never rewrites it.
+    pub fn protect_url(&self, url: &str) {
+        if let Ok(mut g) = self.protected.write() {
+            g.insert(url.trim_end_matches('/').to_string());
+        }
+    }
+
+    fn body_type(resp: &HttpResponse) -> String {
+        resp.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+            .map(|(_, v)| v.split(';').next().unwrap_or("").trim().to_lowercase())
+            .unwrap_or_default()
+    }
+
+    /// Detect servers that answer 200 for any path (SPAs, soft-404 pages). Probed once per origin.
+    async fn catch_all_for(&self, origin: &str) -> Option<CatchAll> {
+        let cell = {
+            let mut m = self.catchall.lock().await;
+            m.entry(origin.to_string()).or_insert_with(|| Arc::new(tokio::sync::OnceCell::new())).clone()
+        };
+        cell.get_or_init(|| async {
+            let seed = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(1);
+            let mut seen: Vec<(usize, String)> = Vec::new();
+            for i in 0..2u32 {
+                let probe = format!("{}/lonkero-ca-{:x}{}", origin, seed, i);
+                let r = match self.client.get(&probe).timeout(self.timeout).send().await {
+                    Ok(r) => r,
+                    Err(_) => return None,
+                };
+                if r.status().as_u16() != 200 {
+                    return None;
+                }
+                let ctype = r
+                    .headers()
+                    .get("content-type")
+                    .and_then(|v| v.to_str().ok())
+                    .map(|v| v.split(';').next().unwrap_or("").trim().to_lowercase())
+                    .unwrap_or_default();
+                let body = r.bytes().await.map(|b| b.len()).unwrap_or(0);
+                seen.push((body, ctype));
+            }
+            let (a, b) = (&seen[0], &seen[1]);
+            let tol = std::cmp::max(48, a.0 / 20);
+            if a.0.abs_diff(b.0) <= tol && a.1 == b.1 {
+                debug!("[catch-all] {} answers 200 for unknown paths ({} bytes); suppressing path-existence matches", origin, a.0);
+                Some(CatchAll { len: (a.0 + b.0) / 2, ctype: a.1.clone() })
+            } else {
+                None
+            }
+        })
+        .await
+        .clone()
+    }
+
+    /// If `resp` is just the origin's catch-all page for some other path, turn it into a 404 so
+    /// path-existence checks ("200 means the endpoint exists") do not fire on it.
+    async fn soft404_filter(&self, url: &str, mut resp: HttpResponse) -> HttpResponse {
+        if resp.status_code != 200 || resp.body.is_empty() {
+            return resp;
+        }
+        let parsed = match url::Url::parse(url) {
+            Ok(u) => u,
+            Err(_) => return resp,
+        };
+        let path = parsed.path();
+        if path.is_empty() || path == "/" {
+            return resp;
+        }
+        let plain = url.split(['?', '#']).next().unwrap_or(url).trim_end_matches('/').to_string();
+        if self.protected.read().map(|g| g.contains(&plain)).unwrap_or(false) {
+            return resp;
+        }
+        let origin = parsed.origin().ascii_serialization();
+        if let Some(ca) = self.catch_all_for(&origin).await {
+            let tol = std::cmp::max(48, ca.len / 20);
+            let same_type = ca.ctype.is_empty() || Self::body_type(&resp).is_empty() || Self::body_type(&resp) == ca.ctype;
+            if same_type && resp.body.len().abs_diff(ca.len) <= tol {
+                resp.status_code = 404;
+                resp.body = String::new();
+            }
+        }
+        resp
+    }
+
+    pub async fn get(&self, url: &str) -> Result<HttpResponse> {
+        let r = self.get_raw(url).await?;
+        Ok(self.soft404_filter(url, r).await)
+    }
+
+    pub async fn get_with_headers(&self, url: &str, headers: Vec<(String, String)>) -> Result<HttpResponse> {
+        let r = self.get_with_headers_raw(url, headers).await?;
+        Ok(self.soft404_filter(url, r).await)
+    }
+
+    pub async fn request_with_method(&self, method: &str, url: &str) -> Result<HttpResponse> {
+        let r = self.request_with_method_raw(method, url).await?;
+        if method.eq_ignore_ascii_case("GET") {
+            Ok(self.soft404_filter(url, r).await)
+        } else {
+            Ok(r)
         }
     }
 
@@ -509,7 +629,7 @@ impl HttpClient {
     }
 
     /// Send GET request with payload
-    pub async fn get(&self, url: &str) -> Result<HttpResponse> {
+    async fn get_raw(&self, url: &str) -> Result<HttpResponse> {
         // Periodic integrity verification (every 100 requests)
         let counter = crate::license::get_scan_counter();
         if counter > 0 && counter % 100 == 0 {
@@ -1076,7 +1196,7 @@ impl HttpClient {
     }
 
     /// Send GET request with custom headers
-    pub async fn get_with_headers(
+    async fn get_with_headers_raw(
         &self,
         url: &str,
         headers: Vec<(String, String)>,
@@ -1153,7 +1273,7 @@ impl HttpClient {
     }
 
     /// Send request with custom HTTP method (e.g., PURGE, OPTIONS, PATCH)
-    pub async fn request_with_method(&self, method: &str, url: &str) -> Result<HttpResponse> {
+    async fn request_with_method_raw(&self, method: &str, url: &str) -> Result<HttpResponse> {
         // Wait for rate limiter slot if enabled
         if let Some(limiter) = &self.rate_limiter {
             limiter.wait_for_slot(url).await?;

@@ -249,6 +249,7 @@ impl ParasiteClient {
 
         // Worker: plays the role the extension used to play.
         let ua = Arc::new(ua);
+        let overrides: Overrides = Arc::new(std::sync::Mutex::new(HashMap::new()));
         let tabs: Arc<StdMutex<HashMap<String, Arc<headless_chrome::Tab>>>> =
             Arc::new(StdMutex::new(HashMap::new()));
         let gate = Arc::new(tokio::sync::Semaphore::new(16));
@@ -257,12 +258,13 @@ impl ParasiteClient {
                 let browser = browser.clone();
                 let tabs = tabs.clone();
                 let ua = ua.clone();
+                let ov = overrides.clone();
                 let pending = pending_requests.clone();
                 let gate = gate.clone();
                 tokio::spawn(async move {
                     let _permit = gate.acquire_owned().await;
                     let id = req.id;
-                    let resp = tokio::task::spawn_blocking(move || chrome_fetch(&browser, &tabs, &ua, req))
+                    let resp = tokio::task::spawn_blocking(move || chrome_fetch(&browser, &tabs, &ua, &ov, req))
                         .await
                         .unwrap_or_else(|e| chrome_error(id, format!("worker panic: {}", e)));
                     if let Some(tx) = pending.write().await.remove(&id) {
@@ -593,14 +595,80 @@ fn chrome_error(id: u64, msg: String) -> ParasiteResponse {
 }
 
 type TabMap = std::sync::Mutex<HashMap<String, Arc<headless_chrome::Tab>>>;
+/// Headers `fetch()` refuses to set (Host, Origin, Cookie, ...), applied at the protocol level
+/// by the request interceptor. Keyed by the per-request tag header.
+type Overrides = Arc<std::sync::Mutex<HashMap<String, Vec<(String, String)>>>>;
 
-fn chrome_tab_for(browser: &headless_chrome::Browser, tabs: &TabMap, ua: &str, origin: &str) -> Result<Arc<headless_chrome::Tab>> {
+const TAG_HEADER: &str = "X-Lonkero-Id";
+
+fn is_forbidden_header(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    matches!(
+        n.as_str(),
+        "host" | "origin" | "referer" | "cookie" | "cookie2" | "accept-encoding" | "connection" | "content-length"
+            | "date" | "dnt" | "expect" | "keep-alive" | "te" | "trailer" | "transfer-encoding" | "upgrade" | "via"
+            | "set-cookie"
+    ) || n.starts_with("sec-")
+        || n.starts_with("proxy-")
+        || n.starts_with("access-control-request-")
+}
+
+
+fn chrome_tab_for(browser: &headless_chrome::Browser, tabs: &TabMap, ua: &str, ov: &Overrides, origin: &str) -> Result<Arc<headless_chrome::Tab>> {
     if let Some(t) = tabs.lock().unwrap().get(origin) {
         return Ok(t.clone());
     }
     let tab = browser.new_tab().map_err(|e| anyhow!("new tab: {}", e))?;
     if !ua.is_empty() {
         let _ = tab.set_user_agent(ua, None, None); // no "HeadlessChrome" marker
+    }
+    // Protocol-level header override for the headers fetch() cannot set.
+    {
+        use headless_chrome::browser::tab::RequestPausedDecision;
+        use headless_chrome::protocol::cdp::Fetch::{
+            events::RequestPausedEvent, ContinueRequest, HeaderEntry, RequestPattern, RequestStage,
+        };
+        let patterns = vec![RequestPattern {
+            url_pattern: Some("*".to_string()),
+            resource_Type: None,
+            request_stage: Some(RequestStage::Request),
+        }];
+        let ov = ov.clone();
+        let _ = tab.enable_fetch(Some(&patterns), None);
+        let _ = tab.enable_request_interception(Arc::new(
+            move |_t, _sid, ev: RequestPausedEvent| {
+                let req = &ev.params.request;
+                let obj = match req.headers.0.as_ref().and_then(|h| h.as_object()) {
+                    Some(o) => o,
+                    None => return RequestPausedDecision::Continue(None),
+                };
+                let tag = obj
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case(TAG_HEADER))
+                    .and_then(|(_, v)| v.as_str().map(|s| s.to_string()));
+                let extra = match tag.and_then(|t| ov.lock().ok().and_then(|m| m.get(&t).cloned())) {
+                    Some(e) => e,
+                    None => return RequestPausedDecision::Continue(None),
+                };
+                let mut list: Vec<HeaderEntry> = obj
+                    .iter()
+                    .filter(|(k, _)| {
+                        !k.eq_ignore_ascii_case(TAG_HEADER)
+                            && !extra.iter().any(|(n, _)| n.eq_ignore_ascii_case(k))
+                    })
+                    .map(|(k, v)| HeaderEntry { name: k.clone(), value: v.as_str().unwrap_or("").to_string() })
+                    .collect();
+                list.extend(extra.iter().map(|(n, v)| HeaderEntry { name: n.clone(), value: v.clone() }));
+                RequestPausedDecision::Continue(Some(ContinueRequest {
+                    request_id: ev.params.request_id.clone(),
+                    url: None,
+                    method: None,
+                    post_data: None,
+                    headers: Some(list),
+                    intercept_response: None,
+                }))
+            },
+        ));
     }
     // Sit on the target origin so fetch() is same-origin (no CORS limits, real cookies).
     let _ = tab.navigate_to(&format!("{}/", origin));
@@ -609,28 +677,33 @@ fn chrome_tab_for(browser: &headless_chrome::Browser, tabs: &TabMap, ua: &str, o
     Ok(tab)
 }
 
-fn chrome_fetch(browser: &headless_chrome::Browser, tabs: &TabMap, ua: &str, req: ParasiteRequest) -> ParasiteResponse {
+fn chrome_fetch(browser: &headless_chrome::Browser, tabs: &TabMap, ua: &str, ov: &Overrides, req: ParasiteRequest) -> ParasiteResponse {
     let id = req.id;
     let parsed = match url::Url::parse(&req.url) {
         Ok(u) => u,
         Err(e) => return chrome_error(id, format!("invalid url: {}", e)),
     };
     let origin = parsed.origin().ascii_serialization();
-    let tab = match chrome_tab_for(browser, tabs, ua, &origin) {
+    let tab = match chrome_tab_for(browser, tabs, ua, ov, &origin) {
         Ok(t) => t,
         Err(e) => return chrome_error(id, e.to_string()),
     };
 
-    // fetch() may not set Cookie; mirror such cookies into the tab's jar instead.
-    let mut headers = req.headers.clone().unwrap_or_default();
-    let cookie_key = headers.keys().find(|k| k.eq_ignore_ascii_case("cookie")).cloned();
-    if let Some(k) = cookie_key {
-        if let Some(c) = headers.remove(&k) {
-            for pair in c.split(';').map(|p| p.trim()).filter(|p| p.contains('=')) {
-                let js = format!("document.cookie = {} + '; path=/'", serde_json::to_string(pair).unwrap_or_default());
-                let _ = tab.evaluate(&js, false);
-            }
+    // Split headers: what fetch() can set goes into the JS call, the rest is applied by the interceptor.
+    let mut headers: HashMap<String, String> = HashMap::new();
+    let mut forced: Vec<(String, String)> = Vec::new();
+    for (k, v) in req.headers.clone().unwrap_or_default() {
+        // Chrome refuses to send a rewritten Host header (the request hangs); the caller falls
+        // back to the direct client for those requests.
+        if k.eq_ignore_ascii_case("host") {
+            return chrome_error(id, "Host header cannot be overridden through Chrome".into());
         }
+        if is_forbidden_header(&k) { forced.push((k, v)); } else { headers.insert(k, v); }
+    }
+    let tag = format!("lk{}", id);
+    if !forced.is_empty() {
+        headers.insert(TAG_HEADER.to_string(), tag.clone());
+        if let Ok(mut m) = ov.lock() { m.insert(tag.clone(), forced); }
     }
 
     let method = req.method.to_uppercase();
@@ -648,7 +721,9 @@ return JSON.stringify({{status:r.status,statusText:r.statusText,headers:h,body:b
 catch(e){{return JSON.stringify({{error:String(e)}})}}finally{{clearTimeout(to)}}}})()"#,
         opts
     );
-    let out = match tab.evaluate(&js, true) {
+    let evaluated = tab.evaluate(&js, true);
+    if let Ok(mut m) = ov.lock() { m.remove(&tag); }
+    let out = match evaluated {
         Ok(o) => o,
         Err(e) => return chrome_error(id, format!("browser evaluate failed: {}", e)),
     };

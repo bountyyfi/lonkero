@@ -1614,6 +1614,10 @@ async fn run_scan(
 
     // Create scan engine
     let engine = Arc::new(ScanEngine::new(scanner_config.clone())?);
+    // Scan targets are never rewritten by the catch-all (soft-404) filter
+    for t in &targets {
+        engine.http_client.protect_url(t);
+    }
     // Browser-Assist: route every in-scope scanner request through the real Chrome
     if let Some(ref c) = browser_assist_client {
         engine.http_client.set_browser(Some(c.clone()));

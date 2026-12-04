@@ -1706,8 +1706,10 @@ impl AdvancedAuthScanner {
             let test_data =
                 "grant_type=authorization_code&code=test123&redirect_uri=https://example.com";
 
+            let mut endpoint_exists = false;
             match self.http_client.post_form(endpoint, test_data).await {
                 Ok(response) => {
+                    endpoint_exists = !matches!(response.status_code, 0 | 404 | 410 | 501 | 502 | 503 | 504);
                     if response.status_code == 200 {
                         let body_lower = response.body.to_lowercase();
 
@@ -1740,7 +1742,7 @@ impl AdvancedAuthScanner {
 
             // Test: Token endpoint over HTTP
             tests_run += 1;
-            if endpoint.starts_with("http://") {
+            if endpoint.starts_with("http://") && endpoint_exists {
                 vulnerabilities.push(Vulnerability {
                     id: generate_uuid(),
                     vuln_type: "OAuth Token Endpoint over HTTP".to_string(),
